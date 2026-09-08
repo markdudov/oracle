@@ -626,7 +626,7 @@ Format the response strictly as valid JSON:
   return False
 
 
-def send_expiry_alert_email(remaining_days, expires_at_str, client_id, alert_email, smtp_cfg):
+def send_expiry_alert_email(remaining_days, expires_at_str, client_id, alert_email, smtp_cfg, is_urgent=False):
   import smtplib
   from email.mime.multipart import MIMEMultipart
   from email.mime.text import MIMEText
@@ -647,7 +647,24 @@ def send_expiry_alert_email(remaining_days, expires_at_str, client_id, alert_ema
       f"scope=w_member_social%20openid%20profile"
   )
 
-  subject = f"⚠️ LinkedIn Автономно Публикуване: Токенът изтича след {int(remaining_days)} дни (1 клик за подновяване)"
+  if is_urgent:
+    subject = "🚨 СПЕШНО: Твоят LinkedIn токен изтича след по-малко от 24 часа! (1 клик за подновяване)"
+    badge_html = '<span style="display:inline-block;background:#ffebee;color:#c62828;padding:6px 14px;border-radius:12px;font-weight:bold;font-size:13px;">🚨 ПОСЛЕДНО НАПОМНЯНЕ (< 24 часа)</span>'
+    header_color = "#c62828"
+    btn_color = "#d32f2f"
+    urgency_text = f"""
+    <p style="color:#c62828;font-weight:bold;font-size:16px;">⚠️ Внимание: Първото напомняне беше изпратено преди 2 дни, но токенът все още не е подновен!</p>
+    <p>Твоят <strong>LinkedIn Access Token</strong> изтича точно на <strong>{expires_at_str}</strong> (след по-малко от <strong>24 часа</strong>). Ако не го подновиш сега, утрешните автоматични публикации ще спрат.</p>
+    """
+  else:
+    subject = f"⚠️ LinkedIn Автономно Публикуване: Токенът изтича след {int(remaining_days)} дни (1 клик за подновяване)"
+    badge_html = '<span style="display:inline-block;background:#fff3cd;color:#856404;padding:6px 14px;border-radius:12px;font-weight:bold;font-size:13px;">⏳ Напомняне за подновяване (3 дни)</span>'
+    header_color = "#0a66c2"
+    btn_color = "#0a66c2"
+    urgency_text = f"""
+    <p>Твоят <strong>LinkedIn Access Token</strong> за автономно публикуване на постове изтича на <strong>{expires_at_str}</strong> (остават приблизително <strong>{int(remaining_days)} дни</strong>).</p>
+    """
+
   html_content = f"""<!DOCTYPE html>
 <html>
 <head>
@@ -655,25 +672,24 @@ def send_expiry_alert_email(remaining_days, expires_at_str, client_id, alert_ema
   <style>
     body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f4f6f8; margin: 0; padding: 25px; }}
     .container {{ max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 12px; padding: 35px; box-shadow: 0 4px 16px rgba(0,0,0,0.06); }}
-    h2 {{ color: #0a66c2; margin-top: 0; font-size: 22px; }}
+    h2 {{ color: {header_color}; margin-top: 0; font-size: 22px; }}
     p {{ color: #444444; line-height: 1.6; font-size: 15px; }}
-    .btn {{ display: inline-block; background-color: #0a66c2; color: #ffffff !important; text-decoration: none; padding: 15px 32px; border-radius: 8px; font-weight: bold; font-size: 16px; margin: 25px 0; }}
-    .badge {{ display: inline-block; background: #fff3cd; color: #856404; padding: 4px 12px; border-radius: 12px; font-weight: bold; font-size: 13px; }}
+    .btn {{ display: inline-block; background-color: {btn_color}; color: #ffffff !important; text-decoration: none; padding: 15px 32px; border-radius: 8px; font-weight: bold; font-size: 16px; margin: 25px 0; }}
     .footer {{ font-size: 12px; color: #888888; border-top: 1px solid #eeeeee; padding-top: 15px; margin-top: 25px; }}
   </style>
 </head>
 <body>
   <div class="container">
     <h2>🔔 LinkedIn Autonomous AI Engine</h2>
-    <p><span class="badge">⏳ Напомняне за подновяване</span></p>
+    <p>{badge_html}</p>
     <p>Здравей, Марк,</p>
-    <p>Твоят <strong>LinkedIn Access Token</strong> за автономно публикуване на постове изтича на <strong>{expires_at_str}</strong> (остават приблизително <strong>{int(remaining_days)} дни</strong>).</p>
+    {urgency_text}
     <p>За да продължи системата да генерира и публикува постове без никакво прекъсване, просто кликни бутона по-долу. Тъй като си вписан в LinkedIn през браузъра, подновяването става за 1 секунда с 1 клик:</p>
     <div style="text-align: center;">
       <a href="{renew_url}" class="btn">👉 Поднови LinkedIn токена с 1 клик</a>
     </div>
     <p style="font-size: 13px; color: #666;">Ако бутонът не работи, можеш да кликнеш директно тук:<br>
-    <a href="{renew_url}" style="color: #0a66c2; word-break: break-all;">{renew_url}</a></p>
+    <a href="{renew_url}" style="color: {header_color}; word-break: break-all;">{renew_url}</a></p>
     <div class="footer">
       Това е автоматично системно съобщение от Oracle VM Always Free сървъра на Марк Дудов.
     </div>
@@ -692,7 +708,8 @@ def send_expiry_alert_email(remaining_days, expires_at_str, client_id, alert_ema
       server.starttls()
       server.login(user, pwd)
       server.send_message(msg)
-    log(f"📧 Expiry alert email successfully sent to {alert_email}!")
+    urg_label = "URGENT (24h)" if is_urgent else "Standard (3d)"
+    log(f"📧 Expiry alert email [{urg_label}] successfully sent to {alert_email}!")
     return True
   except Exception as e:
     log(f"❌ Error sending alert email: {e}")
@@ -700,9 +717,9 @@ def send_expiry_alert_email(remaining_days, expires_at_str, client_id, alert_ema
 
 
 def check_token_expiry_and_alert():
-  """Checks if LinkedIn token expires in <= 3 days and sends email alert."""
+  """Checks if LinkedIn token expires in <= 3 days (Stage 1) or <= 1 day (Stage 2 Urgent) and sends staged alerts."""
   try:
-    sql = "SELECT json_agg(t) FROM (SELECT client_id, expires_at, alert_email, alert_sent_at FROM linkedin_auth WHERE id = 1) t;"
+    sql = "SELECT json_agg(t) FROM (SELECT client_id, expires_at, alert_email, alert_sent_at, alert_stage FROM linkedin_auth WHERE id = 1) t;"
     out = run_psql(sql)
     if not out or out == "null":
       return
@@ -715,22 +732,37 @@ def check_token_expiry_and_alert():
     now_utc = datetime.datetime.now(datetime.timezone.utc)
     remaining_sec = (exp_dt - now_utc).total_seconds()
     remaining_days = remaining_sec / 86400.0
+    alert_stage = data.get("alert_stage") or 0
 
-    log(f"🔑 LinkedIn Token check: expires in {remaining_days:.1f} days ({exp_dt.strftime('%Y-%m-%d %H:%M UTC')}).")
+    log(f"🔑 LinkedIn Token check: expires in {remaining_days:.1f} days ({exp_dt.strftime('%Y-%m-%d %H:%M UTC')}) | Alert Stage: {alert_stage}.")
 
-    if remaining_days <= 3.0:
-      alert_sent = data.get("alert_sent_at")
-      if not alert_sent:
-        config = load_config()
-        sent = send_expiry_alert_email(
-            remaining_days,
-            exp_dt.strftime("%d.%m.%Y %H:%M UTC"),
-            data.get("client_id", "77vfwia3r70c6k"),
-            data.get("alert_email", "markantoni66@gmail.com"),
-            config,
-        )
-        if sent:
-          run_psql("UPDATE linkedin_auth SET alert_sent_at = NOW() WHERE id = 1;")
+    # Stage 2: Urgent Reminder (<= 1.0 day / 24 hours left, and Stage 2 not yet sent)
+    if remaining_days <= 1.0 and alert_stage < 2:
+      config = load_config()
+      sent = send_expiry_alert_email(
+          remaining_days,
+          exp_dt.strftime("%d.%m.%Y %H:%M UTC"),
+          data.get("client_id", "77vfwia3r70c6k"),
+          data.get("alert_email", "markantoni66@gmail.com"),
+          config,
+          is_urgent=True,
+      )
+      if sent:
+        run_psql("UPDATE linkedin_auth SET alert_stage = 2, alert_sent_at = NOW() WHERE id = 1;")
+
+    # Stage 1: Initial Reminder (<= 3.0 days left, and Stage 1 not yet sent)
+    elif remaining_days <= 3.0 and alert_stage < 1:
+      config = load_config()
+      sent = send_expiry_alert_email(
+          remaining_days,
+          exp_dt.strftime("%d.%m.%Y %H:%M UTC"),
+          data.get("client_id", "77vfwia3r70c6k"),
+          data.get("alert_email", "markantoni66@gmail.com"),
+          config,
+          is_urgent=False,
+      )
+      if sent:
+        run_psql("UPDATE linkedin_auth SET alert_stage = 1, alert_sent_at = NOW() WHERE id = 1;")
   except Exception as e:
     log(f"⚠️ Error checking token expiry: {e}")
 
@@ -773,9 +805,11 @@ def exchange_oauth_code(code):
             author_urn = '{author_urn}',
             created_at = NOW(),
             expires_at = NOW() + INTERVAL '{expires_in} seconds',
+            alert_stage = 0,
             alert_sent_at = NULL
         WHERE id = 1;
         """
+        run_psql(sql)
         run_psql(sql)
         config["linkedin_access_token"] = new_token
         if author_urn:
