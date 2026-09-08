@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """
-Autonomous LinkedIn AI Content & Feedback Loop Engine
+Autonomous LinkedIn AI Content & Dynamic Time Scheduling Engine (Claude Sonnet 5)
 - Researches trending AI tools, agents, LLMs, and automation workflows.
-- Synthesizes insights from PostgreSQL 'linkedin_learning_memory' (what works vs what doesn't).
-- Generates viral, high-engagement LinkedIn posts with optimized hooks, whitespace, and conversation starters.
+- Synthesizes insights from PostgreSQL 'linkedin_learning_memory' (winning hooks + optimal posting hours).
+- Powered by Claude Sonnet 5 for elite human-grade copywriting and deep feedback reasoning.
+- Dynamically schedules posting time based on historical engagement analytics.
 - Publishes automatically via LinkedIn API (/rest/posts).
 - Tracks post metrics (Impressions, Reactions, Comments, Reposts) in PostgreSQL 'linkedin_posts'.
-- Runs an AI Feedback Loop to evaluate performance and continuously update the learning memory.
+- Runs an AI Feedback Loop to evaluate performance and continuously update strategic and timing memory.
 """
 
 import datetime
@@ -44,6 +45,8 @@ def load_config():
     except Exception as e:
       log(f"⚠️ Warning loading {CONFIG_FILE}: {e}")
   # Environment variables take precedence
+  if "ANTHROPIC_API_KEY" in os.environ:
+    config["anthropic_api_key"] = os.environ["ANTHROPIC_API_KEY"]
   if "OPENAI_API_KEY" in os.environ:
     config["openai_api_key"] = os.environ["OPENAI_API_KEY"]
   if "LINKEDIN_ACCESS_TOKEN" in os.environ:
@@ -77,10 +80,11 @@ def run_psql(sql):
 
 
 def get_learning_memory():
-  """Fetches latest winning hooks and negative patterns from PostgreSQL."""
+  """Fetches latest winning hooks, timing data and patterns from PostgreSQL."""
   sql = """
     SELECT json_agg(t) FROM (
-        SELECT winning_hooks, low_performing_patterns, top_topics, insights
+        SELECT winning_hooks, low_performing_patterns, top_topics, insights, 
+               optimal_posting_hour, optimal_posting_minute, timing_insights, next_scheduled_post_at
         FROM linkedin_learning_memory
         ORDER BY id DESC
         LIMIT 1
@@ -111,18 +115,72 @@ def get_learning_memory():
           "High readability with empty line breaks, clear takeaways, and"
           " genuine curiosity in the CTA drive 4x higher comments."
       ),
+      "optimal_posting_hour": 9,
+      "optimal_posting_minute": 30,
+      "timing_insights": "Morning professional window (09:00 - 10:00 Sofia).",
   }
 
 
-def call_openai_chat(api_key, messages, model="chatgpt-5.6", base_url="https://api.openai.com/v1", temperature=0.7):
-  """Calls any OpenAI-compatible API endpoint (OpenAI, GLM/Zhipu, OpenRouter, etc.)."""
-  clean_base = base_url.rstrip("/")
+def call_ai_chat(
+    api_key,
+    messages,
+    system_prompt="",
+    model="claude-sonnet-5",
+    base_url="",
+    temperature=0.7,
+):
+  """Unified AI caller supporting native Anthropic API and OpenAI-compatible endpoints."""
+  # 1. Check if Anthropic API (key starts with sk-ant-)
+  if api_key.startswith("sk-ant-") or (
+      "anthropic" in model.lower() and not base_url
+  ):
+    url = "https://api.anthropic.com/v1/messages"
+    headers = {
+        "x-api-key": api_key,
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+    }
+    # Adapt messages for Anthropic
+    anthropic_msgs = []
+    for m in messages:
+      if m.get("role") == "system":
+        system_prompt = m.get("content")
+      else:
+        anthropic_msgs.append(
+            {"role": m.get("role"), "content": m.get("content")}
+        )
+
+    payload = {
+        "model": model,
+        "max_tokens": 1500,
+        "temperature": temperature,
+        "messages": anthropic_msgs,
+    }
+    if system_prompt:
+      payload["system"] = system_prompt
+
+    data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(url, data=data, headers=headers)
+    with urllib.request.urlopen(req, timeout=60) as resp:
+      res = json.loads(resp.read().decode("utf-8"))
+      return res["content"][0]["text"]
+
+  # 2. OpenAI / OpenRouter / Compatible Endpoint
+  clean_base = (
+      base_url.rstrip("/") if base_url else "https://api.openai.com/v1"
+  )
   url = f"{clean_base}/chat/completions"
+
+  all_messages = []
+  if system_prompt:
+    all_messages.append({"role": "system", "content": system_prompt})
+  all_messages.extend(messages)
+
   payload = {
       "model": model,
-      "messages": messages,
+      "messages": all_messages,
       "temperature": temperature,
-      "max_tokens": 1200,
+      "max_tokens": 1500,
   }
   data = json.dumps(payload).encode("utf-8")
   req = urllib.request.Request(
@@ -138,48 +196,49 @@ def call_openai_chat(api_key, messages, model="chatgpt-5.6", base_url="https://a
     return res["choices"][0]["message"]["content"]
 
 
-def generate_linkedin_post(openai_key, model="chatgpt-5.6", base_url="https://api.openai.com/v1"):
-  """Generates an optimized LinkedIn post based on current trends and AI learning memory."""
+def generate_linkedin_post(
+    api_key, model="claude-sonnet-5", base_url="https://api.openai.com/v1"
+):
+  """Generates an optimized LinkedIn post powered by Claude Sonnet 5."""
   memory = get_learning_memory()
 
-  system_prompt = """You are a top 1% LinkedIn Creator and Senior AI Engineer specialized in Artificial Intelligence, autonomous agents, and workflow automation (n8n, Python, LLMs).
+  system_prompt = """You are an elite, top-tier LinkedIn Thought Leader, Tech Founder, and Senior AI Engineer specialized in Autonomous AI Agents, Workflow Automations (n8n, Python), and modern LLMs.
 
-Your mission is to write a high-engagement, authentic, thought-provoking LinkedIn post.
+Your goal is to write a world-class, authentic, viral LinkedIn post that sparks intense professional discussion.
 
-STRICT LINKEDIN FORMATTING RULES:
-1. Hook (Lines 1-2): Must grab attention instantly. No greetings (never start with "Hey LinkedIn" or "Excited to share"). Jump straight into a compelling insight, counter-intuitive fact, or practical breakthrough.
-2. Readability: Leave blank lines between every 1-2 sentences. Absolutely NO walls of text.
-3. Substance: Focus on actionable knowledge, how an AI tool/architecture solves a real problem, or why a common belief about AI is wrong.
-4. Call to Action (End): End with a specific, engaging open question that encourages readers to share their opinion in the comments (the LinkedIn algorithm rewards comments 4x more than likes).
-5. Hashtags: Maximum 3 relevant hashtags at the very bottom (e.g., #ArtificialIntelligence #Automation #AI).
-6. Tone: Pragmatic, authoritative yet humble, engaging, zero cringe, zero generic corporate fluff."""
+CORE WRITING PRINCIPLES:
+1. Hook (First 2 Lines): Compelling, punchy, scroll-stopping. ZERO greetings, ZERO pleasantries. Never say "Hey network" or "I'm excited to share". Jump straight into the meat.
+2. Structure & Whitespace: Use short 1-2 sentence paragraphs with empty blank lines in between. Make it effortlessly skimmable on mobile.
+3. Substantive Value: Break down an actionable insight, an unexpected architecture pattern, or debunk an overhyped myth.
+4. Engaging CTA (End): End with a thought-provoking, non-cliché question that compels founders and engineers to comment.
+5. Hashtags: Exactly 3 relevant hashtags at the bottom.
+6. Tone: Pragmatic, authoritative yet conversational, zero corporate jargon, zero cringe."""
 
-  user_prompt = f"""Generate today's LinkedIn post focusing on a cutting-edge topic in AI Tools, Autonomous Agents, or Practical Automation.
+  user_prompt = f"""Generate today's LinkedIn post focusing on a high-impact topic in AI Tools, Autonomous Agents, or Real-World Automation Workflows.
 
-LEARNING FROM OUR HISTORICAL PERFORMANCE DATA:
+LEARNINGS FROM OUR POST PERFORMANCE DATABASE:
 - WINNING PATTERNS TO REPLICATE: {memory.get('winning_hooks')}
 - PATTERNS THAT FAILED OR CAUSED LOW ENGAGEMENT (AVOID THESE): {memory.get('low_performing_patterns')}
 - TOPICS OUR AUDIENCE CARES ABOUT MOST: {memory.get('top_topics')}
-- KEY ENGAGEMENT INSIGHT: {memory.get('insights')}
+- STRATEGIC INSIGHT: {memory.get('insights')}
 
-Format the output as clean JSON with these exact keys:
+Format the output strictly as clean JSON with these exact keys:
 {{
-  "topic": "Concise topic title (e.g., Autonomous Agent Memory Architecture)",
-  "hook_type": "The hook strategy used (e.g., Counter-Intuitive Truth, Before-After Breakdown)",
+  "topic": "Concise topic title",
+  "hook_type": "The hook strategy used",
   "content": "The full post ready to publish on LinkedIn"
 }}"""
 
-  messages = [
-      {"role": "system", "content": system_prompt},
-      {"role": "user", "content": user_prompt},
-  ]
-
-  log("🧠 Consulting OpenAI to generate today's LinkedIn post...")
-  raw_response = call_openai_chat(
-      openai_key, messages, model="gpt-4o", temperature=0.75
+  log(f"🧠 Consulting {model} to generate today's LinkedIn post...")
+  raw_response = call_ai_chat(
+      api_key,
+      messages=[{"role": "user", "content": user_prompt}],
+      system_prompt=system_prompt,
+      model=model,
+      base_url=base_url,
+      temperature=0.75,
   )
 
-  # Parse JSON from response
   json_match = re.search(r"\{.*\}", raw_response, re.DOTALL)
   if json_match:
     parsed = json.loads(json_match.group(0))
@@ -210,7 +269,6 @@ def get_linkedin_author_urn(access_token):
   except Exception as e:
     log(f"⚠️ Error fetching userinfo: {e}. Trying /v2/me...")
 
-  # Fallback to /v2/me
   try:
     url_me = "https://api.linkedin.com/v2/me"
     req_me = urllib.request.Request(
@@ -267,15 +325,21 @@ def publish_to_linkedin(content, access_token, author_urn=None):
 
 
 def save_post_to_db(post_urn, topic, hook_type, content):
-  """Saves published post into PostgreSQL table 'linkedin_posts'."""
+  """Saves published post into PostgreSQL table 'linkedin_posts' with exact hour and day."""
   clean_urn = post_urn.replace("'", "''")
   clean_topic = topic.replace("'", "''")
   clean_hook = hook_type.replace("'", "''")
   clean_content = content.replace("'", "''")
 
   sql = f"""
-    INSERT INTO linkedin_posts (linkedin_post_urn, topic, hook_type, content, published_at)
-    VALUES ('{clean_urn}', '{clean_topic}', '{clean_hook}', '{clean_content}', NOW())
+    INSERT INTO linkedin_posts (
+        linkedin_post_urn, topic, hook_type, content, published_at, 
+        hour_of_day, day_of_week
+    )
+    VALUES (
+        '{clean_urn}', '{clean_topic}', '{clean_hook}', '{clean_content}', NOW(),
+        EXTRACT(HOUR FROM NOW()), TRIM(TO_CHAR(NOW(), 'Day'))
+    )
     ON CONFLICT (linkedin_post_urn) DO NOTHING;
     """
   run_psql(sql)
@@ -303,20 +367,19 @@ def fetch_linkedin_social_actions(post_urn, access_token):
     return {"likes": 0, "comments": 0}
 
 
-def run_daily_publishing_pipeline():
-  """Full Daily Job: Generate -> Publish -> Save."""
-  log("==================================================")
-  log("🚀 Starting LinkedIn Daily Content Publisher Job...")
+def execute_publish_job():
+  """Generates, publishes, and logs a post."""
   config = load_config()
-
-  openai_key = config.get("openai_api_key")
+  api_key = config.get("anthropic_api_key") or config.get("openai_api_key")
   linkedin_token = config.get("linkedin_access_token")
   author_urn = config.get("linkedin_author_urn")
+  model = config.get("model", "claude-sonnet-5")
+  base_url = config.get("base_url", "")
 
-  if not openai_key:
+  if not api_key:
     log(
-        "❌ Missing OpenAI API key. Please configure 'openai_api_key' in"
-        f" {CONFIG_FILE}."
+        "❌ Missing API key. Please configure 'anthropic_api_key' or"
+        f" 'openai_api_key' in {CONFIG_FILE}."
     )
     return False
 
@@ -327,10 +390,7 @@ def run_daily_publishing_pipeline():
     )
     return False
 
-  model = config.get("model", "chatgpt-5.6")
-  base_url = config.get("base_url", "https://api.openai.com/v1")
-
-  post_data = generate_linkedin_post(openai_key, model=model, base_url=base_url)
+  post_data = generate_linkedin_post(api_key, model=model, base_url=base_url)
   post_urn = publish_to_linkedin(
       post_data["content"], linkedin_token, author_urn
   )
@@ -340,34 +400,71 @@ def run_daily_publishing_pipeline():
       post_data.get("hook_type", "General"),
       post_data["content"],
   )
-
-  log("🏁 Daily Publishing Pipeline completed successfully!")
   return True
 
 
+def check_and_publish_dynamically():
+  """Dispatcher that checks if today's scheduled time has arrived and triggers publishing."""
+  # 1. Check if already posted today
+  already_posted_sql = """
+    SELECT COUNT(*) FROM linkedin_posts 
+    WHERE published_at >= CURRENT_DATE;
+    """
+  try:
+    count = int(run_psql(already_posted_sql) or 0)
+    if count > 0:
+      # Already posted today, nothing to do
+      return False
+  except Exception as e:
+    log(f"⚠️ Error checking today's posts: {e}")
+
+  # 2. Check scheduled time
+  memory = get_learning_memory()
+  next_sched = memory.get("next_scheduled_post_at")
+
+  # If next_scheduled_post_at is set and in the future, wait
+  if next_sched:
+    try:
+      # Parse ISO timestamp
+      sched_dt = datetime.datetime.fromisoformat(
+          next_sched.replace("Z", "+00:00")
+      )
+      now_dt = datetime.datetime.now(datetime.timezone.utc)
+      if now_dt < sched_dt:
+        # Not yet time to publish
+        return False
+    except Exception:
+      pass
+
+  # Time has arrived! Execute publishing
+  log("⏰ Dynamic posting schedule triggered! It is time to publish.")
+  return execute_publish_job()
+
+
 def run_feedback_loop_pipeline():
-  """Analytics Job: Poll stats -> AI Analysis -> Update Learning Memory."""
+  """Analytics & Timing Optimizer: Poll stats -> AI Performance & Timing Analysis -> Update Memory."""
   log("==================================================")
-  log("📊 Starting LinkedIn AI Engagement & Feedback Loop Analyzer...")
+  log("📊 Starting LinkedIn AI Engagement & Dynamic Timing Optimizer...")
   config = load_config()
 
-  openai_key = config.get("openai_api_key")
+  api_key = config.get("anthropic_api_key") or config.get("openai_api_key")
   linkedin_token = config.get("linkedin_access_token")
-  model = config.get("model", "chatgpt-5.6")
-  base_url = config.get("base_url", "https://api.openai.com/v1")
+  model = config.get("model", "claude-sonnet-5")
+  base_url = config.get("base_url", "")
 
-  if not openai_key or not linkedin_token:
+  if not api_key or not linkedin_token:
     log("⚠️ Missing credentials for feedback loop.")
     return False
 
-  # Fetch recent posts from DB
+  # Fetch recent posts from DB with timing metadata
   sql = """
     SELECT json_agg(t) FROM (
-        SELECT id, linkedin_post_urn, topic, hook_type, content, published_at, likes, comments, impressions, engagement_rate
+        SELECT id, linkedin_post_urn, topic, hook_type, hour_of_day, day_of_week, 
+               published_at, likes, comments, impressions, engagement_rate
         FROM linkedin_posts
-        WHERE published_at >= NOW() - INTERVAL '14 days'
+        WHERE published_at >= NOW() - INTERVAL '30 days'
         ORDER BY id DESC
-        LIMIT 10
+        LIMIT 20
     ) t;
     """
   out = run_psql(sql)
@@ -376,7 +473,7 @@ def run_feedback_loop_pipeline():
     return False
 
   posts = json.loads(out)
-  log(f"📈 Found {len(posts)} recent posts to update and analyze...")
+  log(f"📈 Updating and analyzing metrics for {len(posts)} posts...")
 
   for p in posts:
     urn = p.get("linkedin_post_urn")
@@ -384,7 +481,6 @@ def run_feedback_loop_pipeline():
       stats = fetch_linkedin_social_actions(urn, linkedin_token)
       likes = stats.get("likes", 0)
       comments = stats.get("comments", 0)
-      # Calculate score: comments are weighted 3x higher than likes
       score = (likes * 1.0) + (comments * 3.0)
       update_sql = f"""
             UPDATE linkedin_posts 
@@ -396,36 +492,43 @@ def run_feedback_loop_pipeline():
       p["comments"] = comments
       p["engagement_rate"] = score
 
-  # Run AI Synthesis
-  analysis_prompt = f"""You are an elite LinkedIn Growth Scientist. Analyze our recent posts performance and update our strategic learning memory.
+  # Run Claude Sonnet 5 Synthesis for Content + Dynamic Posting Hour
+  analysis_prompt = f"""You are an elite LinkedIn Growth Scientist. Analyze our historical post performance data, identify content patterns, and CALCULATE THE OPTIMAL POSTING TIME FOR TOMORROW.
 
-POST DATA (Last 14 days):
+HISTORICAL POST DATA:
 {json.dumps(posts, indent=2)}
 
+CURRENT CONTEXT:
+- Server Timezone: Europe/Sofia (UTC+3)
+- Typical LinkedIn High-Engagement Windows:
+  * Morning commute/coffee: 08:30 - 09:45 EEST (05:30 - 06:45 UTC)
+  * Lunch / Early Afternoon: 12:30 - 13:45 EEST (09:30 - 10:45 UTC)
+  * Afternoon US East Coast wake-up: 15:30 - 17:00 EEST (12:30 - 14:00 UTC)
+
 TASK:
-Identify what hooks, topics, and structures caused the highest vs lowest engagement (especially comments and shares). Formulate concrete, sharp rules for the next generation.
+1. Identify winning hooks vs low-performing patterns.
+2. Analyze engagement by `hour_of_day` and `day_of_week`.
+3. Pick the exact optimal posting hour and minute for tomorrow's post to maximize impressions and comments!
 
 Format the response strictly as valid JSON:
 {{
   "winning_hooks": "Clear summary of 2-3 top hook styles that generated maximum interest",
-  "low_performing_patterns": "What patterns fell flat, looked cliché, or got ignored",
-  "top_topics": "The topics that resonated most with tech/AI professionals",
-  "insights": "Actionable strategic guideline for writing the next batch of posts"
+  "low_performing_patterns": "What patterns fell flat or got ignored",
+  "top_topics": "Topics that resonated most with tech/AI professionals",
+  "insights": "Strategic copywriting directive for upcoming posts",
+  "tomorrow_posting_hour_sofia": 9,
+  "tomorrow_posting_minute": 30,
+  "timing_insights": "Detailed rationale explaining why this specific time was chosen based on the data"
 }}"""
 
-  log(f"🧠 Synthesizing performance insights with {model}...")
-  raw_analysis = call_openai_chat(
-      openai_key,
-      [
-          {
-              "role": "system",
-              "content": (
-                  "You analyze social media data and extract actionable rules"
-                  " for virality."
-              ),
-          },
-          {"role": "user", "content": analysis_prompt},
-      ],
+  log(f"🧠 Synthesizing performance & optimal timing with {model}...")
+  raw_analysis = call_ai_chat(
+      api_key,
+      messages=[{"role": "user", "content": analysis_prompt}],
+      system_prompt=(
+          "You analyze social media data and optimize both content virality and"
+          " delivery timing."
+      ),
       model=model,
       base_url=base_url,
       temperature=0.3,
@@ -433,30 +536,55 @@ Format the response strictly as valid JSON:
 
   match = re.search(r"\{.*\}", raw_analysis, re.DOTALL)
   if match:
-    insights_json = json.loads(match.group(0))
-    wh = insights_json.get("winning_hooks", "").replace("'", "''")
-    lp = insights_json.get("low_performing_patterns", "").replace("'", "''")
-    tt = insights_json.get("top_topics", "").replace("'", "''")
-    ins = insights_json.get("insights", "").replace("'", "''")
+    res = json.loads(match.group(0))
+    wh = res.get("winning_hooks", "").replace("'", "''")
+    lp = res.get("low_performing_patterns", "").replace("'", "''")
+    tt = res.get("top_topics", "").replace("'", "''")
+    ins = res.get("insights", "").replace("'", "''")
+    ti = res.get("timing_insights", "").replace("'", "''")
+
+    opt_hour = int(res.get("tomorrow_posting_hour_sofia", 9))
+    opt_min = int(res.get("tomorrow_posting_minute", 30))
+
+    # Calculate tomorrow datetime in UTC (Sofia is UTC+3)
+    # E.g. If Sofia is 09:30, UTC is 06:30
+    utc_hour = (opt_hour - 3) % 24
 
     sql_save = f"""
-        INSERT INTO linkedin_learning_memory (category, winning_hooks, low_performing_patterns, top_topics, insights, updated_at)
-        VALUES ('ai_automations', '{wh}', '{lp}', '{tt}', '{ins}', NOW());
+        INSERT INTO linkedin_learning_memory (
+            category, winning_hooks, low_performing_patterns, top_topics, insights,
+            optimal_posting_hour, optimal_posting_minute, timing_insights,
+            next_scheduled_post_at, updated_at
+        )
+        VALUES (
+            'ai_automations', '{wh}', '{lp}', '{tt}', '{ins}',
+            {opt_hour}, {opt_min}, '{ti}',
+            (CURRENT_DATE + INTERVAL '1 day' + INTERVAL '{utc_hour} hours' + INTERVAL '{opt_min} minutes'),
+            NOW()
+        );
         """
     run_psql(sql_save)
-    log("🎉 Successfully updated LinkedIn Learning Memory in PostgreSQL!")
+    log(
+        f"🎉 Updated AI Memory! Tomorrow's optimal posting time set to:"
+        f" {opt_hour:02d}:{opt_min:02d} Sofia ({utc_hour:02d}:{opt_min:02d}"
+        " UTC)"
+    )
+    log(f"⏱️ Timing rationale: {res.get('timing_insights')}")
     return True
 
   return False
 
 
 if __name__ == "__main__":
-  cmd = sys.argv[1] if len(sys.argv) > 1 else "publish"
+  cmd = sys.argv[1] if len(sys.argv) > 1 else "check_and_publish"
   if cmd == "publish":
-    run_daily_publishing_pipeline()
+    execute_publish_job()
+  elif cmd == "check_and_publish":
+    check_and_publish_dynamically()
   elif cmd == "feedback":
     run_feedback_loop_pipeline()
   else:
     print(
-        "Usage: python3 linkedin_ai_engine.py [publish|feedback]"
+        "Usage: python3 linkedin_ai_engine.py"
+        " [publish|check_and_publish|feedback]"
     )
