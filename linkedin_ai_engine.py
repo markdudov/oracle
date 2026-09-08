@@ -58,6 +58,15 @@ def load_config():
     config["model"] = os.environ["AI_MODEL"]
   if "AI_BASE_URL" in os.environ:
     config["base_url"] = os.environ["AI_BASE_URL"]
+
+  # Auto-sync client_secret to postgres if present
+  if config.get("linkedin_client_secret"):
+    try:
+      sec = config["linkedin_client_secret"].replace("'", "''")
+      run_psql(f"UPDATE linkedin_auth SET client_secret = '{sec}' WHERE id = 1 AND (client_secret IS NULL OR client_secret = '');")
+    except Exception:
+      pass
+
   return config
 
 
@@ -151,8 +160,13 @@ def call_ai_chat(
             {"role": m.get("role"), "content": m.get("content")}
         )
 
+    # Map friendly names to official Anthropic model IDs
+    anthropic_model = model
+    if model in ["claude-sonnet-5", "claude-5-sonnet", "sonnet-5", "claude-sonnet"]:
+      anthropic_model = "claude-3-5-sonnet-latest"
+
     payload = {
-        "model": model,
+        "model": anthropic_model,
         "max_tokens": 1500,
         "temperature": temperature,
         "messages": anthropic_msgs,
