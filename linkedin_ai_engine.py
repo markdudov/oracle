@@ -605,9 +605,177 @@ Format the response strictly as valid JSON:
         f" on {target_date.strftime('%Y-%m-%d')}"
     )
     log(f"⏱️ Timing rationale: {res.get('timing_insights')}")
+    # Also check token expiry during the daily feedback loop
+    check_token_expiry_and_alert()
     return True
 
   return False
+
+
+def send_expiry_alert_email(remaining_days, expires_at_str, client_id, alert_email, smtp_cfg):
+  import smtplib
+  from email.mime.multipart import MIMEMultipart
+  from email.mime.text import MIMEText
+
+  host = smtp_cfg.get("smtp_host", "smtp.gmail.com")
+  port = int(smtp_cfg.get("smtp_port", 587))
+  user = smtp_cfg.get("smtp_user", alert_email)
+  pwd = smtp_cfg.get("smtp_pass")
+
+  if not pwd:
+    log("⚠️ Cannot send alert email: missing SMTP password in config.")
+    return False
+
+  renew_url = (
+      f"https://www.linkedin.com/oauth/v2/authorization?"
+      f"response_type=code&client_id={client_id}&"
+      f"redirect_uri=https://n8n.markdudov.com/webhook/linkedin-oauth-callback&"
+      f"scope=w_member_social%20openid%20profile"
+  )
+
+  subject = f"⚠️ LinkedIn Автономно Публикуване: Токенът изтича след {int(remaining_days)} дни (1 клик за подновяване)"
+  html_content = f"""<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f4f6f8; margin: 0; padding: 25px; }}
+    .container {{ max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 12px; padding: 35px; box-shadow: 0 4px 16px rgba(0,0,0,0.06); }}
+    h2 {{ color: #0a66c2; margin-top: 0; font-size: 22px; }}
+    p {{ color: #444444; line-height: 1.6; font-size: 15px; }}
+    .btn {{ display: inline-block; background-color: #0a66c2; color: #ffffff !important; text-decoration: none; padding: 15px 32px; border-radius: 8px; font-weight: bold; font-size: 16px; margin: 25px 0; }}
+    .badge {{ display: inline-block; background: #fff3cd; color: #856404; padding: 4px 12px; border-radius: 12px; font-weight: bold; font-size: 13px; }}
+    .footer {{ font-size: 12px; color: #888888; border-top: 1px solid #eeeeee; padding-top: 15px; margin-top: 25px; }}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h2>🔔 LinkedIn Autonomous AI Engine</h2>
+    <p><span class="badge">⏳ Напомняне за подновяване</span></p>
+    <p>Здравей, Марк,</p>
+    <p>Твоят <strong>LinkedIn Access Token</strong> за автономно публикуване на постове изтича на <strong>{expires_at_str}</strong> (остават приблизително <strong>{int(remaining_days)} дни</strong>).</p>
+    <p>За да продължи системата да генерира и публикува постове без никакво прекъсване, просто кликни бутона по-долу. Тъй като си вписан в LinkedIn през браузъра, подновяването става за 1 секунда с 1 клик:</p>
+    <div style="text-align: center;">
+      <a href="{renew_url}" class="btn">👉 Поднови LinkedIn токена с 1 клик</a>
+    </div>
+    <p style="font-size: 13px; color: #666;">Ако бутонът не работи, можеш да кликнеш директно тук:<br>
+    <a href="{renew_url}" style="color: #0a66c2; word-break: break-all;">{renew_url}</a></p>
+    <div class="footer">
+      Това е автоматично системно съобщение от Oracle VM Always Free сървъра на Марк Дудов.
+    </div>
+  </div>
+</body>
+</html>"""
+
+  msg = MIMEMultipart("alternative")
+  msg["Subject"] = subject
+  msg["From"] = f"LinkedIn AI Engine <{user}>"
+  msg["To"] = alert_email
+  msg.attach(MIMEText(html_content, "html", "utf-8"))
+
+  try:
+    with smtplib.SMTP(host, port, timeout=15) as server:
+      server.starttls()
+      server.login(user, pwd)
+      server.send_message(msg)
+    log(f"📧 Expiry alert email successfully sent to {alert_email}!")
+    return True
+  except Exception as e:
+    log(f"❌ Error sending alert email: {e}")
+    return False
+
+
+def check_token_expiry_and_alert():
+  """Checks if LinkedIn token expires in <= 3 days and sends email alert."""
+  try:
+    sql = "SELECT json_agg(t) FROM (SELECT client_id, expires_at, alert_email, alert_sent_at FROM linkedin_auth WHERE id = 1) t;"
+    out = run_psql(sql)
+    if not out or out == "null":
+      return
+    data = json.loads(out)[0]
+    expires_at_str = data.get("expires_at")
+    if not expires_at_str:
+      return
+
+    exp_dt = datetime.datetime.fromisoformat(expires_at_str.replace("Z", "+00:00"))
+    now_utc = datetime.datetime.now(datetime.timezone.utc)
+    remaining_sec = (exp_dt - now_utc).total_seconds()
+    remaining_days = remaining_sec / 86400.0
+
+    log(f"🔑 LinkedIn Token check: expires in {remaining_days:.1f} days ({exp_dt.strftime('%Y-%m-%d %H:%M UTC')}).")
+
+    if remaining_days <= 3.0:
+      alert_sent = data.get("alert_sent_at")
+      if not alert_sent:
+        config = load_config()
+        sent = send_expiry_alert_email(
+            remaining_days,
+            exp_dt.strftime("%d.%m.%Y %H:%M UTC"),
+            data.get("client_id", "77vfwia3r70c6k"),
+            data.get("alert_email", "markantoni66@gmail.com"),
+            config,
+        )
+        if sent:
+          run_psql("UPDATE linkedin_auth SET alert_sent_at = NOW() WHERE id = 1;")
+  except Exception as e:
+    log(f"⚠️ Error checking token expiry: {e}")
+
+
+def exchange_oauth_code(code):
+  """Exchanges LinkedIn authorization code for Access Token and updates DB & config."""
+  config = load_config()
+  client_id = config.get("linkedin_client_id", "77vfwia3r70c6k")
+  client_secret = config.get("linkedin_client_secret", "")
+  redirect_uri = "https://n8n.markdudov.com/webhook/linkedin-oauth-callback"
+
+  if not client_secret:
+    log("❌ Cannot exchange code: missing linkedin_client_secret in config or DB.")
+    return False
+
+  url = "https://www.linkedin.com/oauth/v2/accessToken"
+  data = urllib.parse.urlencode({
+      "grant_type": "authorization_code",
+      "code": code,
+      "redirect_uri": redirect_uri,
+      "client_id": client_id,
+      "client_secret": client_secret,
+  }).encode("utf-8")
+
+  req = urllib.request.Request(
+      url,
+      data=data,
+      headers={"Content-Type": "application/x-www-form-urlencoded"},
+  )
+  try:
+    with urllib.request.urlopen(req, timeout=20) as resp:
+      res = json.loads(resp.read().decode("utf-8"))
+      new_token = res.get("access_token")
+      expires_in = res.get("expires_in", 5184000)
+      if new_token:
+        author_urn = get_linkedin_author_urn(new_token)
+        sql = f"""
+        UPDATE linkedin_auth
+        SET access_token = '{new_token}',
+            author_urn = '{author_urn}',
+            created_at = NOW(),
+            expires_at = NOW() + INTERVAL '{expires_in} seconds',
+            alert_sent_at = NULL
+        WHERE id = 1;
+        """
+        run_psql(sql)
+        config["linkedin_access_token"] = new_token
+        if author_urn:
+          config["linkedin_author_urn"] = author_urn
+        with open(CONFIG_FILE, "w") as f:
+          json.dump(config, f, indent=2)
+        log(
+            "🎉 Successfully renewed LinkedIn access token via OAuth callback!"
+            " Active for next 60 days."
+        )
+        return True
+  except Exception as e:
+    log(f"❌ Error exchanging OAuth code: {e}")
+    return False
 
 
 if __name__ == "__main__":
@@ -615,11 +783,17 @@ if __name__ == "__main__":
   if cmd == "publish":
     execute_publish_job()
   elif cmd == "check_and_publish":
+    check_token_expiry_and_alert()
     check_and_publish_dynamically()
   elif cmd == "feedback":
     run_feedback_loop_pipeline()
+  elif cmd == "check_expiry":
+    check_token_expiry_and_alert()
+  elif cmd == "exchange_code":
+    code = sys.argv[2] if len(sys.argv) > 2 else ""
+    exchange_oauth_code(code)
   else:
     print(
         "Usage: python3 linkedin_ai_engine.py"
-        " [publish|check_and_publish|feedback]"
+        " [publish|check_and_publish|feedback|check_expiry|exchange_code <code>]"
     )
