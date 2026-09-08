@@ -19,6 +19,7 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+import zoneinfo
 
 POSTGRES_CONTAINER = "postgres-qk8flfhcjjhydu5hkxdplp0n"
 CONFIG_FILE = "/etc/linkedin_config.json"
@@ -404,8 +405,16 @@ def execute_publish_job():
 
 
 def check_and_publish_dynamically():
-  """Dispatcher that checks if today's scheduled time has arrived and triggers publishing."""
-  # 1. Check if already posted today
+  """Dispatcher that checks if today is a weekday (Mon-Fri) and scheduled time has arrived."""
+  sofia_tz = zoneinfo.ZoneInfo("Europe/Sofia")
+  now_sofia = datetime.datetime.now(sofia_tz)
+
+  # 1. Enforce Monday - Friday schedule (Monday=0 ... Friday=4, Saturday=5, Sunday=6)
+  if now_sofia.weekday() >= 5:
+    log("🏖️ Weekend detected (Saturday/Sunday). Skipping publishing (schedule is strictly Monday to Friday).")
+    return False
+
+  # 2. Check if already posted today (enforce strictly 1 post per day)
   already_posted_sql = """
     SELECT COUNT(*) FROM linkedin_posts 
     WHERE published_at >= CURRENT_DATE;
@@ -418,26 +427,28 @@ def check_and_publish_dynamically():
   except Exception as e:
     log(f"⚠️ Error checking today's posts: {e}")
 
-  # 2. Check scheduled time
+  # 3. Check scheduled time
   memory = get_learning_memory()
   next_sched = memory.get("next_scheduled_post_at")
 
   # If next_scheduled_post_at is set and in the future, wait
   if next_sched:
     try:
-      # Parse ISO timestamp
       sched_dt = datetime.datetime.fromisoformat(
-          next_sched.replace("Z", "+00:00")
+          str(next_sched).replace("Z", "+00:00")
       )
       now_dt = datetime.datetime.now(datetime.timezone.utc)
       if now_dt < sched_dt:
         # Not yet time to publish
+        log(
+            f"⏳ Post scheduled for {sched_dt.strftime('%Y-%m-%d %H:%M:%S %Z')} (Current: {now_dt.strftime('%Y-%m-%d %H:%M:%S %Z')}). Waiting..."
+        )
         return False
     except Exception:
       pass
 
   # Time has arrived! Execute publishing
-  log("⏰ Dynamic posting schedule triggered! It is time to publish.")
+  log("⏰ Dynamic posting schedule triggered! Publishing today's post (Monday-Friday schedule).")
   return execute_publish_job()
 
 
@@ -455,6 +466,24 @@ def run_feedback_loop_pipeline():
   if not api_key or not linkedin_token:
     log("⚠️ Missing credentials for feedback loop.")
     return False
+
+  # Determine next posting day (strictly Monday to Friday)
+  sofia_tz = zoneinfo.ZoneInfo("Europe/Sofia")
+  now_sofia = datetime.datetime.now(sofia_tz)
+  today_weekday = now_sofia.weekday()
+  if today_weekday == 4:    # Friday -> Next post is Monday (+3 days)
+    days_ahead = 3
+    target_day_name = "Monday"
+  elif today_weekday == 5:  # Saturday -> Next post is Monday (+2 days)
+    days_ahead = 2
+    target_day_name = "Monday"
+  elif today_weekday == 6:  # Sunday -> Next post is Monday (+1 day)
+    days_ahead = 1
+    target_day_name = "Monday"
+  else:                     # Monday through Thursday -> Next post is tomorrow (+1 day)
+    days_ahead = 1
+    weekday_names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+    target_day_name = f"tomorrow ({weekday_names[(today_weekday + 1) % 7]})"
 
   # Fetch recent posts from DB with timing metadata
   sql = """
@@ -493,12 +522,14 @@ def run_feedback_loop_pipeline():
       p["engagement_rate"] = score
 
   # Run Claude Sonnet 5 Synthesis for Content + Dynamic Posting Hour
-  analysis_prompt = f"""You are an elite LinkedIn Growth Scientist. Analyze our historical post performance data, identify content patterns, and CALCULATE THE OPTIMAL POSTING TIME FOR TOMORROW.
+  analysis_prompt = f"""You are an elite LinkedIn Growth Scientist. Analyze our historical post performance data, identify content patterns, and CALCULATE THE OPTIMAL POSTING TIME FOR {target_day_name.upper()}.
+Note: We publish strictly Monday through Friday, 1 post per day.
 
 HISTORICAL POST DATA:
 {json.dumps(posts, indent=2)}
 
 CURRENT CONTEXT:
+- Next Posting Day: {target_day_name}
 - Server Timezone: Europe/Sofia (UTC+3)
 - Typical LinkedIn High-Engagement Windows:
   * Morning commute/coffee: 08:30 - 09:45 EEST (05:30 - 06:45 UTC)
@@ -508,7 +539,7 @@ CURRENT CONTEXT:
 TASK:
 1. Identify winning hooks vs low-performing patterns.
 2. Analyze engagement by `hour_of_day` and `day_of_week`.
-3. Pick the exact optimal posting hour and minute for tomorrow's post to maximize impressions and comments!
+3. Pick the exact optimal posting hour and minute for {target_day_name}'s post to maximize impressions and comments!
 
 Format the response strictly as valid JSON:
 {{
@@ -516,8 +547,8 @@ Format the response strictly as valid JSON:
   "low_performing_patterns": "What patterns fell flat or got ignored",
   "top_topics": "Topics that resonated most with tech/AI professionals",
   "insights": "Strategic copywriting directive for upcoming posts",
-  "tomorrow_posting_hour_sofia": 9,
-  "tomorrow_posting_minute": 30,
+  "optimal_posting_hour_sofia": 9,
+  "optimal_posting_minute": 30,
   "timing_insights": "Detailed rationale explaining why this specific time was chosen based on the data"
 }}"""
 
@@ -543,12 +574,16 @@ Format the response strictly as valid JSON:
     ins = res.get("insights", "").replace("'", "''")
     ti = res.get("timing_insights", "").replace("'", "''")
 
-    opt_hour = int(res.get("tomorrow_posting_hour_sofia", 9))
-    opt_min = int(res.get("tomorrow_posting_minute", 30))
+    opt_hour = int(res.get("optimal_posting_hour_sofia", res.get("tomorrow_posting_hour_sofia", 9)))
+    opt_min = int(res.get("optimal_posting_minute", res.get("tomorrow_posting_minute", 30)))
 
-    # Calculate tomorrow datetime in UTC (Sofia is UTC+3)
-    # E.g. If Sofia is 09:30, UTC is 06:30
-    utc_hour = (opt_hour - 3) % 24
+    # Calculate exact scheduled timestamp in UTC
+    target_date = (now_sofia + datetime.timedelta(days=days_ahead)).date()
+    target_dt_sofia = datetime.datetime(
+        target_date.year, target_date.month, target_date.day,
+        opt_hour, opt_min, tzinfo=sofia_tz
+    )
+    target_dt_utc = target_dt_sofia.astimezone(datetime.timezone.utc)
 
     sql_save = f"""
         INSERT INTO linkedin_learning_memory (
@@ -559,15 +594,15 @@ Format the response strictly as valid JSON:
         VALUES (
             'ai_automations', '{wh}', '{lp}', '{tt}', '{ins}',
             {opt_hour}, {opt_min}, '{ti}',
-            (CURRENT_DATE + INTERVAL '1 day' + INTERVAL '{utc_hour} hours' + INTERVAL '{opt_min} minutes'),
+            '{target_dt_utc.strftime('%Y-%m-%d %H:%M:%S%z')}',
             NOW()
         );
         """
     run_psql(sql_save)
     log(
-        f"🎉 Updated AI Memory! Tomorrow's optimal posting time set to:"
-        f" {opt_hour:02d}:{opt_min:02d} Sofia ({utc_hour:02d}:{opt_min:02d}"
-        " UTC)"
+        f"🎉 Updated AI Memory! Next scheduled post ({target_day_name}) set to:"
+        f" {opt_hour:02d}:{opt_min:02d} Sofia ({target_dt_utc.strftime('%H:%M')} UTC)"
+        f" on {target_date.strftime('%Y-%m-%d')}"
     )
     log(f"⏱️ Timing rationale: {res.get('timing_insights')}")
     return True
