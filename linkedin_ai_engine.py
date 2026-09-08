@@ -50,6 +50,10 @@ def load_config():
     config["linkedin_access_token"] = os.environ["LINKEDIN_ACCESS_TOKEN"]
   if "LINKEDIN_AUTHOR_URN" in os.environ:
     config["linkedin_author_urn"] = os.environ["LINKEDIN_AUTHOR_URN"]
+  if "AI_MODEL" in os.environ:
+    config["model"] = os.environ["AI_MODEL"]
+  if "AI_BASE_URL" in os.environ:
+    config["base_url"] = os.environ["AI_BASE_URL"]
   return config
 
 
@@ -110,14 +114,15 @@ def get_learning_memory():
   }
 
 
-def call_openai_chat(api_key, messages, model="gpt-4o", temperature=0.7):
-  """Calls OpenAI Chat Completions API with error handling."""
-  url = "https://api.openai.com/v1/chat/completions"
+def call_openai_chat(api_key, messages, model="chatgpt-5.6", base_url="https://api.openai.com/v1", temperature=0.7):
+  """Calls any OpenAI-compatible API endpoint (OpenAI, GLM/Zhipu, OpenRouter, etc.)."""
+  clean_base = base_url.rstrip("/")
+  url = f"{clean_base}/chat/completions"
   payload = {
       "model": model,
       "messages": messages,
       "temperature": temperature,
-      "max_tokens": 1000,
+      "max_tokens": 1200,
   }
   data = json.dumps(payload).encode("utf-8")
   req = urllib.request.Request(
@@ -128,12 +133,12 @@ def call_openai_chat(api_key, messages, model="gpt-4o", temperature=0.7):
           "Authorization": f"Bearer {api_key}",
       },
   )
-  with urllib.request.urlopen(req, timeout=45) as resp:
+  with urllib.request.urlopen(req, timeout=60) as resp:
     res = json.loads(resp.read().decode("utf-8"))
     return res["choices"][0]["message"]["content"]
 
 
-def generate_linkedin_post(openai_key):
+def generate_linkedin_post(openai_key, model="chatgpt-5.6", base_url="https://api.openai.com/v1"):
   """Generates an optimized LinkedIn post based on current trends and AI learning memory."""
   memory = get_learning_memory()
 
@@ -322,7 +327,10 @@ def run_daily_publishing_pipeline():
     )
     return False
 
-  post_data = generate_linkedin_post(openai_key)
+  model = config.get("model", "chatgpt-5.6")
+  base_url = config.get("base_url", "https://api.openai.com/v1")
+
+  post_data = generate_linkedin_post(openai_key, model=model, base_url=base_url)
   post_urn = publish_to_linkedin(
       post_data["content"], linkedin_token, author_urn
   )
@@ -345,6 +353,8 @@ def run_feedback_loop_pipeline():
 
   openai_key = config.get("openai_api_key")
   linkedin_token = config.get("linkedin_access_token")
+  model = config.get("model", "chatgpt-5.6")
+  base_url = config.get("base_url", "https://api.openai.com/v1")
 
   if not openai_key or not linkedin_token:
     log("⚠️ Missing credentials for feedback loop.")
@@ -403,7 +413,7 @@ Format the response strictly as valid JSON:
   "insights": "Actionable strategic guideline for writing the next batch of posts"
 }}"""
 
-  log("🧠 Synthesizing performance insights with OpenAI...")
+  log(f"🧠 Synthesizing performance insights with {model}...")
   raw_analysis = call_openai_chat(
       openai_key,
       [
@@ -416,7 +426,8 @@ Format the response strictly as valid JSON:
           },
           {"role": "user", "content": analysis_prompt},
       ],
-      model="gpt-4o",
+      model=model,
+      base_url=base_url,
       temperature=0.3,
   )
 
