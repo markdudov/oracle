@@ -189,13 +189,18 @@ def call_ai_chat(
   )
   url = f"{clean_base}/chat/completions"
 
+  openai_model = model
+  if "openai.com" in clean_base:
+    if any(k in model.lower() for k in ["claude", "gpt-5", "5.6", "sol", "luna", "terra"]):
+      openai_model = "gpt-4o"
+
   all_messages = []
   if system_prompt:
     all_messages.append({"role": "system", "content": system_prompt})
   all_messages.extend(messages)
 
   payload = {
-      "model": model,
+      "model": openai_model,
       "messages": all_messages,
       "temperature": temperature,
       "max_tokens": 1500,
