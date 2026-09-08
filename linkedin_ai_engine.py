@@ -94,7 +94,8 @@ def get_learning_memory():
   sql = """
     SELECT json_agg(t) FROM (
         SELECT winning_hooks, low_performing_patterns, top_topics, insights, 
-               optimal_posting_hour, optimal_posting_minute, timing_insights, next_scheduled_post_at
+               optimal_posting_hour, optimal_posting_minute, timing_insights, next_scheduled_post_at,
+               visual_strategy, visual_metrics
         FROM linkedin_learning_memory
         ORDER BY id DESC
         LIMIT 1
@@ -128,6 +129,8 @@ def get_learning_memory():
       "optimal_posting_hour": 9,
       "optimal_posting_minute": 30,
       "timing_insights": "Morning professional window (09:00 - 10:00 Sofia).",
+      "visual_strategy": "A/B test: start by testing clean technical workflow cards vs pure text.",
+      "visual_metrics": {"should_generate_visual": True}
   }
 
 
@@ -211,8 +214,137 @@ def call_ai_chat(
     return res["choices"][0]["message"]["content"]
 
 
+def get_linkedin_api_version():
+  """Returns the active LinkedIn API version."""
+  now = datetime.datetime.now()
+  ver = now.strftime("%Y%m")
+  return "202608" if ver < "202608" else ver
+
+
+def generate_infographic_card(title, subtitle, steps, badge="⚡ AI & AUTOMATION"):
+  """Generates a clean, high-converting 1200x1200 dark-mode technical infographic card."""
+  try:
+    from PIL import Image, ImageDraw, ImageFont
+  except ImportError:
+    log("⚠️ Pillow not installed; skipping visual generation.")
+    return None
+
+  img = Image.new("RGB", (1200, 1200), color="#0B0F17")
+  draw = ImageDraw.Draw(img)
+
+  font_paths = [
+      "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+      "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+      "/System/Library/Fonts/Helvetica.ttc",
+  ]
+  bold_font = None
+  reg_font = None
+  for fp in font_paths:
+    if os.path.exists(fp):
+      if "Bold" in fp or "Helvetica" in fp:
+        bold_font = fp
+      if reg_font is None:
+        reg_font = fp
+
+  try:
+    font_title = ImageFont.truetype(bold_font or reg_font, 46)
+    font_sub = ImageFont.truetype(reg_font, 25)
+    font_step_title = ImageFont.truetype(bold_font or reg_font, 28)
+    font_step_num = ImageFont.truetype(bold_font or reg_font, 28)
+    font_badge = ImageFont.truetype(bold_font or reg_font, 22)
+  except Exception:
+    font_title = font_sub = font_step_title = font_step_num = font_badge = ImageFont.load_default()
+
+  # Header badge
+  draw.rounded_rectangle([80, 70, 480, 125], radius=16, fill="#1E293B", outline="#10B981", width=2)
+  draw.text((105, 84), badge.upper(), fill="#10B981", font=font_badge)
+
+  # Title & subtitle
+  clean_title = (title[:42] + "...") if len(title) > 42 else title
+  draw.text((80, 155), clean_title, fill="#F8FAFC", font=font_title)
+  clean_sub = (subtitle[:65] + "...") if len(subtitle) > 65 else subtitle
+  draw.text((80, 225), clean_sub, fill="#94A3B8", font=font_sub)
+
+  # Dynamic Steps (up to 3 steps)
+  step_items = steps if isinstance(steps, list) else []
+  if not step_items:
+    step_items = [
+        {"num": "01", "title": "Signal Extraction", "desc": "Filter high-intent triggers autonomously."},
+        {"num": "02", "title": "Claude Reasoning", "desc": "Synthesize deep contextual insights in real-time."},
+        {"num": "03", "title": "Action Dispatch", "desc": "Execute pipeline with zero manual bottlenecks."}
+    ]
+
+  y = 310
+  for i, s in enumerate(step_items[:3]):
+    s_num = str(s.get("num", f"0{i+1}"))
+    s_title = str(s.get("title", f"Step {i+1}"))[:40]
+    s_desc = str(s.get("desc", ""))[:80]
+
+    draw.rounded_rectangle([80, y, 1120, y + 220], radius=20, fill="#131B2E", outline="#1E293B", width=2)
+    # Number badge
+    draw.rounded_rectangle([115, y + 45, 195, y + 125], radius=16, fill="#10B981")
+    draw.text((133, y + 67), s_num, fill="#0B0F17", font=font_step_num)
+    # Step title
+    draw.text((225, y + 50), s_title, fill="#F8FAFC", font=font_step_title)
+    # Step description
+    draw.text((225, y + 115), s_desc, fill="#94A3B8", font=font_sub)
+    y += 250
+
+  # Footer bar
+  draw.line([(80, 1090), (1120, 1090)], fill="#1E293B", width=2)
+  draw.text((80, 1120), "Mark Dudov • AI Automation Studio", fill="#64748B", font=font_sub)
+  draw.text((940, 1120), "Save & Follow 🔖", fill="#10B981", font=font_sub)
+
+  ts = int(time.time())
+  out_path = f"/var/lib/linkedin_media/infographic_{ts}.png"
+  try:
+    img.save(out_path, format="PNG")
+    log(f"🎨 Generated visual infographic card: {out_path}")
+    return out_path
+  except Exception as e:
+    log(f"⚠️ Failed to save image to {out_path}: {e}")
+    return None
+
+
+def upload_image_to_linkedin(image_path, access_token, author_urn):
+  """Uploads an image binary to LinkedIn via the official REST Images API."""
+  api_version = get_linkedin_api_version()
+  init_url = "https://api.linkedin.com/rest/images?action=initializeUpload"
+  headers = {
+      "Authorization": f"Bearer {access_token}",
+      "LinkedIn-Version": api_version,
+      "X-Restli-Protocol-Version": "2.0.0",
+      "Content-Type": "application/json"
+  }
+  payload = {"initializeUploadRequest": {"owner": author_urn}}
+  req = urllib.request.Request(init_url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
+
+  try:
+    with urllib.request.urlopen(req, timeout=30) as resp:
+      res = json.loads(resp.read().decode("utf-8"))
+      upload_url = res["value"]["uploadUrl"]
+      image_urn = res["value"]["image"]
+
+    with open(image_path, "rb") as f:
+      img_data = f.read()
+
+    put_req = urllib.request.Request(
+        upload_url,
+        data=img_data,
+        headers={"Authorization": f"Bearer {access_token}", "Content-Type": "image/png"},
+        method="PUT"
+    )
+    with urllib.request.urlopen(put_req, timeout=45) as put_resp:
+      if put_resp.status in [200, 201]:
+        log(f"🖼️ Successfully uploaded infographic to LinkedIn! Image URN: {image_urn}")
+        return image_urn
+  except Exception as e:
+    log(f"⚠️ Error uploading image to LinkedIn: {e}")
+  return None
+
+
 def generate_linkedin_post(
-    api_key, model="claude-sonnet-5", base_url="https://api.openai.com/v1"
+    api_key, model="claude-sonnet-5", base_url="https://api.openai.com/v1", with_visual=False
 ):
   """Generates an optimized LinkedIn post powered by Claude Sonnet 5."""
   memory = get_learning_memory()
@@ -229,6 +361,20 @@ CORE WRITING PRINCIPLES:
 5. Hashtags: Exactly 3 relevant hashtags at the bottom.
 6. Tone: Pragmatic, authoritative yet conversational, zero corporate jargon, zero cringe."""
 
+  visual_instruction = ""
+  if with_visual:
+    visual_instruction = """
+7. INFOGRAPHIC DESIGN: This post will have an accompanying technical workflow diagram card. Also provide:
+   - "generate_visual": true
+   - "visual_badge": "⚡ AI AGENT WORKFLOW" (or relevant 2-3 word topic)
+   - "visual_title": "Concise punchy title (max 40 chars)"
+   - "visual_subtitle": "Subtitle explaining the takeaway (max 60 chars)"
+   - "visual_steps": [
+       {"num": "01", "title": "Step 1 title", "desc": "Crisp one-sentence summary"},
+       {"num": "02", "title": "Step 2 title", "desc": "Crisp one-sentence summary"},
+       {"num": "03", "title": "Step 3 title", "desc": "Crisp one-sentence summary"}
+     ]"""
+
   user_prompt = f"""Generate today's LinkedIn post focusing on a high-impact topic in AI Tools, Autonomous Agents, or Real-World Automation Workflows.
 
 LEARNINGS FROM OUR POST PERFORMANCE DATABASE:
@@ -236,15 +382,16 @@ LEARNINGS FROM OUR POST PERFORMANCE DATABASE:
 - PATTERNS THAT FAILED OR CAUSED LOW ENGAGEMENT (AVOID THESE): {memory.get('low_performing_patterns')}
 - TOPICS OUR AUDIENCE CARES ABOUT MOST: {memory.get('top_topics')}
 - STRATEGIC INSIGHT: {memory.get('insights')}
+{visual_instruction}
 
-Format the output strictly as clean JSON with these exact keys:
+Format the output strictly as clean JSON with these keys:
 {{
   "topic": "Concise topic title",
   "hook_type": "The hook strategy used",
-  "content": "The full post ready to publish on LinkedIn"
+  "content": "The full post ready to publish on LinkedIn"{', "generate_visual": true, "visual_badge": "...", "visual_title": "...", "visual_subtitle": "...", "visual_steps": [{"num":"01","title":"...","desc":"..."}]' if with_visual else ''}
 }}"""
 
-  log(f"🧠 Consulting {model} to generate today's LinkedIn post...")
+  log(f"🧠 Consulting {model} to generate today's LinkedIn post (format: {'infographic card' if with_visual else 'text-only'})...")
   raw_response = call_ai_chat(
       api_key,
       messages=[{"role": "user", "content": user_prompt}],
@@ -264,6 +411,7 @@ Format the output strictly as clean JSON with these exact keys:
         "topic": "AI & Automation Breakthrough",
         "hook_type": "Direct Insight",
         "content": raw_response.strip(),
+        "generate_visual": False
     }
 
 
@@ -300,19 +448,20 @@ def get_linkedin_author_urn(access_token):
   return ""
 
 
-def publish_to_linkedin(content, access_token, author_urn=None):
-  """Publishes post to LinkedIn via the official /rest/posts API."""
+def publish_to_linkedin(content, access_token, author_urn=None, media_urn=None):
+  """Publishes post to LinkedIn via the official /rest/posts API, optionally with an image."""
   if not author_urn:
     author_urn = get_linkedin_author_urn(access_token)
     if not author_urn:
       raise ValueError("Could not determine LinkedIn author URN from token.")
 
+  api_version = get_linkedin_api_version()
   url = "https://api.linkedin.com/rest/posts"
   headers = {
       "Authorization": f"Bearer {access_token}",
       "Content-Type": "application/json",
       "X-Restli-Protocol-Version": "2.0.0",
-      "LinkedIn-Version": "202401",
+      "LinkedIn-Version": api_version,
   }
 
   payload = {
@@ -328,6 +477,14 @@ def publish_to_linkedin(content, access_token, author_urn=None):
       "isReshareDisabledByAuthor": False,
   }
 
+  if media_urn:
+    payload["content"] = {
+        "media": {
+            "id": media_urn,
+            "title": "AI & Automation Workflow"
+        }
+    }
+
   data = json.dumps(payload).encode("utf-8")
   req = urllib.request.Request(url, data=data, headers=headers, method="POST")
 
@@ -335,40 +492,45 @@ def publish_to_linkedin(content, access_token, author_urn=None):
     post_urn = resp.headers.get("x-restli-id") or resp.headers.get(
         "X-LinkedIn-Id"
     )
-    log(f"🚀 Successfully published to LinkedIn! Post URN: {post_urn}")
+    media_tag = " [with Infographic]" if media_urn else " [Text Only]"
+    log(f"🚀 Successfully published to LinkedIn{media_tag}! Post URN: {post_urn}")
     return post_urn or f"urn:li:share:{int(time.time())}"
 
 
-def save_post_to_db(post_urn, topic, hook_type, content):
-  """Saves published post into PostgreSQL table 'linkedin_posts' with exact hour and day."""
+def save_post_to_db(post_urn, topic, hook_type, content, post_format="text_only", media_urn=None, image_path=None):
+  """Saves published post into PostgreSQL table 'linkedin_posts' with format metadata."""
   clean_urn = post_urn.replace("'", "''")
   clean_topic = topic.replace("'", "''")
   clean_hook = hook_type.replace("'", "''")
   clean_content = content.replace("'", "''")
+  clean_format = (post_format or "text_only").replace("'", "''")
+  clean_media = (media_urn or "").replace("'", "''")
+  clean_path = (image_path or "").replace("'", "''")
 
   sql = f"""
     INSERT INTO linkedin_posts (
-        linkedin_post_urn, topic, hook_type, content, published_at, 
-        hour_of_day, day_of_week
+        linkedin_post_urn, topic, hook_type, content, post_format, media_urn, image_path,
+        published_at, hour_of_day, day_of_week
     )
     VALUES (
-        '{clean_urn}', '{clean_topic}', '{clean_hook}', '{clean_content}', NOW(),
+        '{clean_urn}', '{clean_topic}', '{clean_hook}', '{clean_content}', '{clean_format}', '{clean_media}', '{clean_path}', NOW(),
         EXTRACT(HOUR FROM NOW()), TRIM(TO_CHAR(NOW(), 'Day'))
     )
     ON CONFLICT (linkedin_post_urn) DO NOTHING;
     """
   run_psql(sql)
-  log(f"💾 Post recorded in PostgreSQL database with URN: {post_urn}")
+  log(f"💾 Post [{clean_format}] recorded in PostgreSQL database with URN: {post_urn}")
 
 
 def fetch_linkedin_social_actions(post_urn, access_token):
   """Fetches social engagement (likes, comments) for a given post URN."""
   encoded_urn = urllib.parse.quote(post_urn)
   url = f"https://api.linkedin.com/rest/socialActions/{encoded_urn}"
+  api_version = get_linkedin_api_version()
   headers = {
       "Authorization": f"Bearer {access_token}",
       "X-Restli-Protocol-Version": "2.0.0",
-      "LinkedIn-Version": "202401",
+      "LinkedIn-Version": api_version,
   }
   req = urllib.request.Request(url, headers=headers)
   try:
@@ -383,7 +545,7 @@ def fetch_linkedin_social_actions(post_urn, access_token):
 
 
 def execute_publish_job():
-  """Generates, publishes, and logs a post."""
+  """Generates, publishes, and logs a post with adaptive A/B format selection."""
   config = load_config()
   api_key = config.get("anthropic_api_key") or config.get("openai_api_key")
   linkedin_token = config.get("linkedin_access_token")
@@ -405,15 +567,45 @@ def execute_publish_job():
     )
     return False
 
-  post_data = generate_linkedin_post(api_key, model=model, base_url=base_url)
+  # Check visual strategy recommendation from AI memory
+  memory = get_learning_memory()
+  v_metrics = memory.get("visual_metrics") or {}
+  if isinstance(v_metrics, str):
+    try:
+      v_metrics = json.loads(v_metrics)
+    except Exception:
+      v_metrics = {}
+  should_visual = v_metrics.get("should_generate_visual", True)
+
+  post_data = generate_linkedin_post(api_key, model=model, base_url=base_url, with_visual=should_visual)
+
+  media_urn = None
+  image_path = None
+  post_format = "text_only"
+
+  if should_visual and post_data.get("generate_visual"):
+    image_path = generate_infographic_card(
+        title=post_data.get("visual_title", post_data.get("topic", "AI Workflow")),
+        subtitle=post_data.get("visual_subtitle", "Step-by-step architecture & takeaways"),
+        steps=post_data.get("visual_steps", []),
+        badge=post_data.get("visual_badge", "⚡ AI & AUTOMATION")
+    )
+    if image_path:
+      media_urn = upload_image_to_linkedin(image_path, linkedin_token, author_urn)
+      if media_urn:
+        post_format = "infographic"
+
   post_urn = publish_to_linkedin(
-      post_data["content"], linkedin_token, author_urn
+      post_data["content"], linkedin_token, author_urn, media_urn=media_urn
   )
   save_post_to_db(
       post_urn,
       post_data["topic"],
       post_data.get("hook_type", "General"),
       post_data["content"],
+      post_format=post_format,
+      media_urn=media_urn,
+      image_path=image_path
   )
   return True
 
@@ -535,12 +727,30 @@ def run_feedback_loop_pipeline():
       p["comments"] = comments
       p["engagement_rate"] = score
 
-  # Run Claude Sonnet 5 Synthesis for Content + Dynamic Posting Hour
-  analysis_prompt = f"""You are an elite LinkedIn Growth Scientist. Analyze our historical post performance data, identify content patterns, and CALCULATE THE OPTIMAL POSTING TIME FOR {target_day_name.upper()}.
+  # Compute A/B format metrics (text_only vs infographic)
+  format_sql = """
+    SELECT json_agg(t) FROM (
+        SELECT post_format, COUNT(*) as post_count, 
+               COALESCE(ROUND(AVG(engagement_rate)::numeric, 2), 0) as avg_engagement_score,
+               COALESCE(ROUND(AVG(likes)::numeric, 2), 0) as avg_likes,
+               COALESCE(ROUND(AVG(comments)::numeric, 2), 0) as avg_comments
+        FROM linkedin_posts
+        WHERE published_at >= NOW() - INTERVAL '30 days'
+        GROUP BY post_format
+    ) t;
+    """
+  format_out = run_psql(format_sql)
+  format_stats = json.loads(format_out) if format_out and format_out != "null" else []
+
+  # Run Claude Sonnet 5 Synthesis for Content + Dynamic Posting Hour + Visual A/B Strategy
+  analysis_prompt = f"""You are an elite LinkedIn Growth Scientist. Analyze our historical post performance data, identify content patterns, and CALCULATE THE OPTIMAL POSTING TIME AND VISUAL FORMAT FOR {target_day_name.upper()}.
 Note: We publish strictly Monday through Friday, 1 post per day.
 
 HISTORICAL POST DATA:
 {json.dumps(posts, indent=2)}
+
+FORMAT PERFORMANCE (A/B TESTING DATA):
+{json.dumps(format_stats, indent=2)}
 
 CURRENT CONTEXT:
 - Next Posting Day: {target_day_name}
@@ -554,6 +764,10 @@ TASK:
 1. Identify winning hooks vs low-performing patterns.
 2. Analyze engagement by `hour_of_day` and `day_of_week`.
 3. Pick the exact optimal posting hour and minute for {target_day_name}'s post to maximize impressions and comments!
+4. A/B TEST EVALUATION:
+   - Compare performance of `text_only` vs `infographic` posts.
+   - RULE 1: If infographics generate equal or higher engagement (or if we have < 3 infographic posts tested), set "should_generate_visual": true.
+   - RULE 2: CRITICAL AUDIENCE DEFENSE: If infographics suffer lower engagement or fewer comments than text-only posts, IMMEDIATELY set "should_generate_visual": false! Revert to pure high-impact text to protect organic reach.
 
 Format the response strictly as valid JSON:
 {{
@@ -563,16 +777,17 @@ Format the response strictly as valid JSON:
   "insights": "Strategic copywriting directive for upcoming posts",
   "optimal_posting_hour_sofia": 9,
   "optimal_posting_minute": 30,
-  "timing_insights": "Detailed rationale explaining why this specific time was chosen based on the data"
+  "timing_insights": "Detailed rationale explaining why this specific time was chosen based on the data",
+  "should_generate_visual": true,
+  "visual_strategy_recommendation": "Detailed reason explaining why visuals are enabled or paused for tomorrow"
 }}"""
 
-  log(f"🧠 Synthesizing performance & optimal timing with {model}...")
+  log(f"🧠 Synthesizing performance, timing & A/B visual strategy with {model}...")
   raw_analysis = call_ai_chat(
       api_key,
       messages=[{"role": "user", "content": analysis_prompt}],
       system_prompt=(
-          "You analyze social media data and optimize both content virality and"
-          " delivery timing."
+          "You analyze social media data and optimize both content virality, delivery timing, and multi-format A/B performance."
       ),
       model=model,
       base_url=base_url,
@@ -591,6 +806,15 @@ Format the response strictly as valid JSON:
     opt_hour = int(res.get("optimal_posting_hour_sofia", res.get("tomorrow_posting_hour_sofia", 9)))
     opt_min = int(res.get("optimal_posting_minute", res.get("tomorrow_posting_minute", 30)))
 
+    # A/B visual strategy
+    should_vis = bool(res.get("should_generate_visual", True))
+    v_strat = res.get("visual_strategy_recommendation", "").replace("'", "''")
+    v_metrics_json = json.dumps({
+        "should_generate_visual": should_vis,
+        "format_stats": format_stats,
+        "updated_at": datetime.datetime.now().isoformat()
+    }).replace("'", "''")
+
     # Calculate exact scheduled timestamp in UTC
     target_date = (now_sofia + datetime.timedelta(days=days_ahead)).date()
     target_dt_sofia = datetime.datetime(
@@ -603,11 +827,13 @@ Format the response strictly as valid JSON:
         INSERT INTO linkedin_learning_memory (
             category, winning_hooks, low_performing_patterns, top_topics, insights,
             optimal_posting_hour, optimal_posting_minute, timing_insights,
+            visual_strategy, visual_metrics,
             next_scheduled_post_at, updated_at
         )
         VALUES (
             'ai_automations', '{wh}', '{lp}', '{tt}', '{ins}',
             {opt_hour}, {opt_min}, '{ti}',
+            '{v_strat}', '{v_metrics_json}'::jsonb,
             '{target_dt_utc.strftime('%Y-%m-%d %H:%M:%S%z')}',
             NOW()
         );
@@ -619,6 +845,8 @@ Format the response strictly as valid JSON:
         f" on {target_date.strftime('%Y-%m-%d')}"
     )
     log(f"⏱️ Timing rationale: {res.get('timing_insights')}")
+    log(f"🎨 Visual A/B Strategy: {'[ENABLED: Generating Infographic Card]' if should_vis else '[PAUSED: Audience prefers Text Only]'}")
+    log(f"📋 Rationale: {res.get('visual_strategy_recommendation')}")
     # Also check token expiry during the daily feedback loop
     check_token_expiry_and_alert()
     return True
