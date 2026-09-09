@@ -486,10 +486,157 @@ def upload_image_to_linkedin(image_path, access_token, author_urn):
   return None
 
 
+def fetch_daily_trending_signals():
+  """Fetches real-time tech & AI signals from Hacker News, Techmeme, and GitHub Trending."""
+  signals = []
+  keywords = {
+      "ai", "llm", "agent", "agents", "automation", "claude", "openai", "gpt",
+      "anthropic", "n8n", "python", "model", "models", "workflow", "coding",
+      "framework", "rag", "local", "developer", "software", "api", "database",
+      "infrastructure", "benchmark", "reasoning", "gemini", "deepseek"
+  }
+  headers = {"User-Agent": "Mozilla/5.0 (compatible; AIEngine/1.0)"}
+
+  # 1. Hacker News Top Stories
+  try:
+    req = urllib.request.Request("https://hacker-news.firebaseio.com/v0/topstories.json", headers=headers)
+    with urllib.request.urlopen(req, timeout=5) as resp:
+      ids = json.loads(resp.read().decode())[:25]
+    for item_id in ids:
+      try:
+        i_req = urllib.request.Request(f"https://hacker-news.firebaseio.com/v0/item/{item_id}.json", headers=headers)
+        with urllib.request.urlopen(i_req, timeout=2) as i_resp:
+          item = json.loads(i_resp.read().decode())
+          title = item.get("title", "")
+          words = set(re.findall(r"[a-zA-Z0-9_-]+", title.lower()))
+          if words & keywords:
+            signals.append({
+                "title": title,
+                "source": "Hacker News",
+                "url": item.get("url", f"https://news.ycombinator.com/item?id={item_id}"),
+                "score": item.get("score", 0),
+            })
+      except Exception:
+        continue
+  except Exception as e:
+    log(f"⚠️ Note: Hacker News fetch error: {e}")
+
+  # 2. Techmeme AI & Tech Feeds
+  try:
+    req = urllib.request.Request("https://www.techmeme.com/feed.xml", headers=headers)
+    with urllib.request.urlopen(req, timeout=5) as resp:
+      import xml.etree.ElementTree as ET
+      root = ET.fromstring(resp.read())
+    for item in root.findall(".//item")[:15]:
+      title = item.findtext("title") or ""
+      link = item.findtext("link") or ""
+      words = set(re.findall(r"[a-zA-Z0-9_-]+", title.lower()))
+      if words & keywords:
+        signals.append({
+            "title": title,
+            "source": "Techmeme",
+            "url": link,
+            "score": 100,
+        })
+  except Exception as e:
+    log(f"⚠️ Note: Techmeme fetch error: {e}")
+
+  # 3. GitHub Trending & Emerging Repos
+  try:
+    week_ago = (datetime.datetime.now() - datetime.timedelta(days=7)).strftime("%Y-%m-%d")
+    url = f"https://api.github.com/search/repositories?q=created:>{week_ago}+ai+agent+automation&sort=stars&order=desc"
+    req = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(req, timeout=5) as resp:
+      gh_data = json.loads(resp.read().decode())
+    for repo in gh_data.get("items", [])[:5]:
+      repo_name = repo.get("name", "")
+      desc = repo.get("description") or ""
+      signals.append({
+          "title": f"{repo_name}: {desc}",
+          "source": "GitHub Trending",
+          "url": repo.get("html_url", ""),
+          "score": repo.get("stargazers_count", 0),
+      })
+  except Exception as e:
+    log(f"⚠️ Note: GitHub Trending fetch error: {e}")
+
+  seen = set()
+  unique_signals = []
+  for s in sorted(signals, key=lambda x: x.get("score", 0), reverse=True):
+    norm_title = s["title"].lower().strip()
+    if norm_title not in seen:
+      seen.add(norm_title)
+      unique_signals.append(s)
+
+  log(f"📡 Trend Scanner captured {len(unique_signals)} niche signals from Hacker News, Techmeme, and GitHub.")
+  return unique_signals[:10]
+
+
+def curate_best_trending_topic(signals, api_key, model="claude-sonnet-5", base_url=""):
+  """Uses AI to evaluate real-time signals and pick the #1 winning developer/automation topic."""
+  if not signals:
+    return None
+
+  signals_text = "\n".join([
+      f"{idx+1}. [{s['source']}] (Score: {s.get('score', 0)}) {s['title']} | URL: {s['url']}"
+      for idx, s in enumerate(signals)
+  ])
+
+  prompt = f"""You are an elite Tech Curator, AI Researcher, and Senior Systems Architect.
+
+Below are 10 real-time tech/AI signals detected in the last 24 hours across developer channels:
+{signals_text}
+
+TASK:
+1. Filter out anything non-technical or consumer-only. Strictly prioritize:
+   - Autonomous AI Agents & Real-World Workflows (n8n, Python, terminal agents, local models)
+   - Breakthrough LLM features, latency/cost reductions, or coding agent updates
+   - Software Architecture & developer productivity
+2. Select the single #1 topic that has the highest potential for thought leadership, heated debate, and actionable insight for founders and engineers on LinkedIn.
+3. Identify the core controversy, unexpected insight, or architecture trade-off.
+
+Format your output STRICTLY as clean JSON with these keys:
+{{
+  "title": "Exact title of chosen story",
+  "source": "Source name",
+  "url": "Source URL",
+  "why_relevant": "Why engineers and founders care right now (1 sentence)",
+  "core_angle": "The counter-intuitive engineering takeaway or tension to discuss",
+  "visual_theme": "Key architectural flow to visualize (e.g. Local vs Cloud, Webhook to Agent loop)"
+}}"""
+
+  try:
+    res = call_ai_chat(
+        api_key,
+        messages=[{"role": "user", "content": prompt}],
+        system_prompt="You are an expert AI curator. Return strictly JSON.",
+        model=model,
+        base_url=base_url,
+        temperature=0.4,
+    )
+    json_match = re.search(r"\{.*\}", res, re.DOTALL)
+    if json_match:
+      curated = json.loads(json_match.group(0))
+      log(f"🔥 Curated Winning Daily Trend: '{curated.get('title')}' ({curated.get('source')})")
+      return curated
+  except Exception as e:
+    log(f"⚠️ Error curating trending topic with AI: {e}")
+
+  top = signals[0]
+  return {
+      "title": top["title"],
+      "source": top["source"],
+      "url": top["url"],
+      "why_relevant": "High engagement signal from developer community",
+      "core_angle": "Actionable architecture and workflow automation insights",
+      "visual_theme": "Workflow Automation Engine"
+  }
+
+
 def generate_linkedin_post(
-    api_key, model="claude-sonnet-5", base_url="https://api.openai.com/v1", with_visual=False
+    api_key, model="claude-sonnet-5", base_url="https://api.openai.com/v1", with_visual=False, trending_topic=None
 ):
-  """Generates an optimized LinkedIn post powered by Claude Sonnet 5."""
+  """Generates an optimized LinkedIn post powered by Claude Sonnet 5, optionally anchored on a live daily trend."""
   memory = get_learning_memory()
 
   system_prompt = """You are an elite, top-tier LinkedIn Thought Leader, Tech Founder, and Senior AI Engineer specialized in Autonomous AI Agents, Workflow Automations (n8n, Python), and modern LLMs.
@@ -523,8 +670,26 @@ CORE WRITING PRINCIPLES:
        {"val": "< 400ms", "lbl": "Execution Latency"}
      ]"""
 
-  user_prompt = f"""Generate today's LinkedIn post focusing on a high-impact topic in AI Tools, Autonomous Agents, or Real-World Automation Workflows.
+  trend_section = ""
+  if trending_topic:
+    trend_section = f"""
+BREAKING / TODAY'S TOP TECH TREND:
+- Story: {trending_topic.get('title')} (Source: {trending_topic.get('source')})
+- Link: {trending_topic.get('url')}
+- Why It Matters Today: {trending_topic.get('why_relevant')}
+- Core Tension / Debate: {trending_topic.get('core_angle')}
+- Visual Theme: {trending_topic.get('visual_theme')}
 
+MANDATE FOR TODAY'S POST:
+Anchor the post around this breaking real-world trend.
+- Hook the audience with this news or the debate immediately.
+- Break down the underlying architecture or engineering trade-off.
+- Provide actionable lessons for automation engineers and founders (e.g. n8n workflows, local vs cloud agents, latency/cost).
+- Ensure the visual diagram nodes directly illustrate this architecture!
+"""
+
+  user_prompt = f"""Generate today's LinkedIn post focusing on a high-impact topic in AI Tools, Autonomous Agents, or Real-World Automation Workflows.
+{trend_section}
 LEARNINGS FROM OUR POST PERFORMANCE DATABASE:
 - WINNING PATTERNS TO REPLICATE: {memory.get('winning_hooks')}
 - PATTERNS THAT FAILED OR CAUSED LOW ENGAGEMENT (AVOID THESE): {memory.get('low_performing_patterns')}
@@ -658,8 +823,11 @@ def publish_to_linkedin(content, access_token, author_urn=None, media_urn=None):
   raise RuntimeError("All supported LinkedIn API versions failed with HTTP 426.")
 
 
-def save_post_to_db(post_urn, topic, hook_type, content, post_format="text_only", media_urn=None, image_path=None):
-  """Saves published post into PostgreSQL table 'linkedin_posts' with format metadata."""
+def save_post_to_db(
+    post_urn, topic, hook_type, content, post_format="text_only", media_urn=None, image_path=None,
+    trend_source_title=None, trend_source_url=None
+):
+  """Saves published post into PostgreSQL table 'linkedin_posts' with format and trend metadata."""
   clean_urn = post_urn.replace("'", "''")
   clean_topic = topic.replace("'", "''")
   clean_hook = hook_type.replace("'", "''")
@@ -667,14 +835,18 @@ def save_post_to_db(post_urn, topic, hook_type, content, post_format="text_only"
   clean_format = (post_format or "text_only").replace("'", "''")
   clean_media = (media_urn or "").replace("'", "''")
   clean_path = (image_path or "").replace("'", "''")
+  clean_trend_title = (trend_source_title or "").replace("'", "''")
+  clean_trend_url = (trend_source_url or "").replace("'", "''")
 
   sql = f"""
     INSERT INTO linkedin_posts (
         linkedin_post_urn, topic, hook_type, content, post_format, media_urn, image_path,
+        trend_source_title, trend_source_url,
         published_at, hour_of_day, day_of_week
     )
     VALUES (
-        '{clean_urn}', '{clean_topic}', '{clean_hook}', '{clean_content}', '{clean_format}', '{clean_media}', '{clean_path}', NOW(),
+        '{clean_urn}', '{clean_topic}', '{clean_hook}', '{clean_content}', '{clean_format}', '{clean_media}', '{clean_path}',
+        '{clean_trend_title}', '{clean_trend_url}', NOW(),
         EXTRACT(HOUR FROM NOW()), TRIM(TO_CHAR(NOW(), 'Day'))
     )
     ON CONFLICT (linkedin_post_urn) DO NOTHING;
@@ -714,7 +886,7 @@ def fetch_linkedin_social_actions(post_urn, access_token):
 
 
 def execute_publish_job():
-  """Generates, publishes, and logs a post with adaptive A/B format selection."""
+  """Generates, publishes, and logs a post anchored on daily live tech trends with adaptive A/B format selection."""
   config = load_config()
   api_key = config.get("anthropic_api_key") or config.get("openai_api_key")
   linkedin_token = config.get("linkedin_access_token")
@@ -736,7 +908,16 @@ def execute_publish_job():
     )
     return False
 
-  # Check visual strategy recommendation from AI memory
+  # 1. Fetch & Curate Daily Trending Topic across Developer Channels
+  trending_topic = None
+  try:
+    signals = fetch_daily_trending_signals()
+    if signals:
+      trending_topic = curate_best_trending_topic(signals, api_key, model=model, base_url=base_url)
+  except Exception as e:
+    log(f"⚠️ Note: Trend scanner exception (falling back to evergreen database): {e}")
+
+  # 2. Check visual strategy recommendation from AI memory
   memory = get_learning_memory()
   v_metrics = memory.get("visual_metrics") or {}
   if isinstance(v_metrics, str):
@@ -746,7 +927,9 @@ def execute_publish_job():
       v_metrics = {}
   should_visual = v_metrics.get("should_generate_visual", True)
 
-  post_data = generate_linkedin_post(api_key, model=model, base_url=base_url, with_visual=should_visual)
+  post_data = generate_linkedin_post(
+      api_key, model=model, base_url=base_url, with_visual=should_visual, trending_topic=trending_topic
+  )
 
   media_urn = None
   image_path = None
@@ -775,7 +958,9 @@ def execute_publish_job():
       post_data["content"],
       post_format=post_format,
       media_urn=media_urn,
-      image_path=image_path
+      image_path=image_path,
+      trend_source_title=trending_topic.get("title") if trending_topic else None,
+      trend_source_url=trending_topic.get("url") if trending_topic else None
   )
   return True
 
