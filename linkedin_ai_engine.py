@@ -240,7 +240,7 @@ def call_ai_chat(
 
   is_nextgen = any(k in openai_model.lower() for k in ["sol", "luna", "terra", "o1", "o3", "gpt-5"])
   if is_nextgen:
-    payload["max_completion_tokens"] = 2500
+    payload["max_completion_tokens"] = 6000
     # Omit temperature: gpt-5.6-sol only supports default temperature
   else:
     payload["max_tokens"] = 2000
@@ -255,7 +255,7 @@ def call_ai_chat(
           "Authorization": f"Bearer {api_key}",
       },
   )
-  with urllib.request.urlopen(req, timeout=60) as resp:
+  with urllib.request.urlopen(req, timeout=90) as resp:
     res = json.loads(resp.read().decode("utf-8"))
     return res["choices"][0]["message"]["content"]
 
