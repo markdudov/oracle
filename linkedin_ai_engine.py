@@ -11,6 +11,7 @@ Autonomous LinkedIn AI Content & Dynamic Time Scheduling Engine (Claude Sonnet 5
 """
 
 import datetime
+import html
 import json
 import os
 import re
@@ -487,7 +488,11 @@ def upload_image_to_linkedin(image_path, access_token, author_urn):
 
 
 def fetch_daily_trending_signals():
-  """Fetches real-time tech & AI signals from Hacker News, Techmeme, and GitHub Trending."""
+  """Fetches real-time tech & AI signals across 8 premium sources:
+
+  Hacker News, Techmeme, GitHub Trending, OpenAI Official, Google AI,
+  OpenRouter, Reddit (LocalLLaMA & n8n), and Hugging Face.
+  """
   signals = []
   keywords = {
       "ai", "llm", "agent", "agents", "automation", "claude", "openai", "gpt",
@@ -496,11 +501,12 @@ def fetch_daily_trending_signals():
       "infrastructure", "benchmark", "reasoning", "gemini", "deepseek"
   }
   headers = {"User-Agent": "Mozilla/5.0 (compatible; AIEngine/1.0)"}
+  reddit_headers = {"User-Agent": "MarkDudovBot/1.0 (contact: markantoni66@gmail.com)"}
 
   # 1. Hacker News Top Stories
   try:
     req = urllib.request.Request("https://hacker-news.firebaseio.com/v0/topstories.json", headers=headers)
-    with urllib.request.urlopen(req, timeout=5) as resp:
+    with urllib.request.urlopen(req, timeout=4) as resp:
       ids = json.loads(resp.read().decode())[:25]
     for item_id in ids:
       try:
@@ -524,7 +530,7 @@ def fetch_daily_trending_signals():
   # 2. Techmeme AI & Tech Feeds
   try:
     req = urllib.request.Request("https://www.techmeme.com/feed.xml", headers=headers)
-    with urllib.request.urlopen(req, timeout=5) as resp:
+    with urllib.request.urlopen(req, timeout=4) as resp:
       import xml.etree.ElementTree as ET
       root = ET.fromstring(resp.read())
     for item in root.findall(".//item")[:15]:
@@ -536,17 +542,67 @@ def fetch_daily_trending_signals():
             "title": title,
             "source": "Techmeme",
             "url": link,
-            "score": 100,
+            "score": 140,
         })
   except Exception as e:
     log(f"⚠️ Note: Techmeme fetch error: {e}")
 
-  # 3. GitHub Trending & Emerging Repos
+  # 3. OpenAI Official Newsroom
+  try:
+    req = urllib.request.Request("https://openai.com/news/rss.xml", headers=headers)
+    with urllib.request.urlopen(req, timeout=4) as resp:
+      import xml.etree.ElementTree as ET
+      root = ET.fromstring(resp.read())
+    for item in root.findall(".//item")[:3]:
+      signals.append({
+          "title": item.findtext("title") or "",
+          "source": "OpenAI Official",
+          "url": item.findtext("link") or "https://openai.com/news",
+          "score": 300,
+      })
+  except Exception as e:
+    log(f"⚠️ Note: OpenAI News fetch error: {e}")
+
+  # 4. Google DeepMind & AI Blog
+  try:
+    req = urllib.request.Request("https://blog.google/technology/ai/rss/", headers=headers)
+    with urllib.request.urlopen(req, timeout=4) as resp:
+      import xml.etree.ElementTree as ET
+      root = ET.fromstring(resp.read())
+    for item in root.findall(".//item")[:3]:
+      signals.append({
+          "title": item.findtext("title") or "",
+          "source": "Google AI Official",
+          "url": item.findtext("link") or "https://blog.google/technology/ai/",
+          "score": 280,
+      })
+  except Exception as e:
+    log(f"⚠️ Note: Google AI Blog fetch error: {e}")
+
+  # 5. OpenRouter Newly Released Models & Pricing
+  try:
+    req = urllib.request.Request("https://openrouter.ai/api/v1/models", headers=headers)
+    with urllib.request.urlopen(req, timeout=4) as resp:
+      m_data = json.loads(resp.read().decode())
+      sorted_m = sorted(m_data.get("data", []), key=lambda x: x.get("created", 0), reverse=True)
+      for m in sorted_m[:3]:
+        m_name = m.get("name", "")
+        ctx = m.get("context_length", 0)
+        signals.append({
+            "title": f"New Model on OpenRouter: {m_name} ({ctx//1000}k context)",
+            "source": "OpenRouter",
+            "url": "https://openrouter.ai/models/" + m.get("id", ""),
+            "score": 260,
+        })
+  except Exception as e:
+    log(f"⚠️ Note: OpenRouter API fetch error: {e}")
+
+  # 6. GitHub Trending & Emerging Repos
   try:
     week_ago = (datetime.datetime.now() - datetime.timedelta(days=7)).strftime("%Y-%m-%d")
     url = f"https://api.github.com/search/repositories?q=created:>{week_ago}+ai+agent+automation&sort=stars&order=desc"
     req = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(req, timeout=5) as resp:
+    with urllib.request.urlopen(req, timeout=4) as resp:
       gh_data = json.loads(resp.read().decode())
     for repo in gh_data.get("items", [])[:5]:
       repo_name = repo.get("name", "")
@@ -560,16 +616,53 @@ def fetch_daily_trending_signals():
   except Exception as e:
     log(f"⚠️ Note: GitHub Trending fetch error: {e}")
 
+  # 7. Reddit Practitioner Discussions (r/LocalLLaMA & r/n8n)
+  for sub in ["LocalLLaMA", "n8n"]:
+    try:
+      url = f"https://www.reddit.com/r/{sub}.rss"
+      req = urllib.request.Request(url, headers=reddit_headers)
+      with urllib.request.urlopen(req, timeout=3) as resp:
+        content = resp.read().decode("utf-8", errors="ignore")
+        entries = re.findall(r"<entry>.*?<title>([^<]+)</title>.*?<link href=\"([^\"]+)\"", content, re.DOTALL)
+        for title, link in entries[:3]:
+          clean_t = html.unescape(title).strip()
+          if len(clean_t) > 10:
+            signals.append({
+                "title": clean_t,
+                "source": f"Reddit r/{sub}",
+                "url": link,
+                "score": 220,
+            })
+    except Exception:
+      # Reddit often applies IP-level rate-limiting to cloud hosting; ignore gracefully
+      pass
+
+  # 8. Hugging Face Breakthrough Research Papers
+  try:
+    req = urllib.request.Request("https://huggingface.co/api/daily_papers?limit=3", headers=headers)
+    with urllib.request.urlopen(req, timeout=4) as resp:
+      papers = json.loads(resp.read().decode())
+      for p in papers[:3]:
+        p_data = p.get("paper", {})
+        signals.append({
+            "title": f"Paper: {p_data.get('title', '')}",
+            "source": "HuggingFace Research",
+            "url": "https://huggingface.co/papers/" + str(p_data.get("id", "")),
+            "score": 190,
+        })
+  except Exception as e:
+    log(f"⚠️ Note: Hugging Face fetch error: {e}")
+
   seen = set()
   unique_signals = []
   for s in sorted(signals, key=lambda x: x.get("score", 0), reverse=True):
     norm_title = s["title"].lower().strip()
-    if norm_title not in seen:
+    if norm_title not in seen and len(norm_title) > 8:
       seen.add(norm_title)
       unique_signals.append(s)
 
-  log(f"📡 Trend Scanner captured {len(unique_signals)} niche signals from Hacker News, Techmeme, and GitHub.")
-  return unique_signals[:10]
+  log(f"📡 Multi-Source Trend Scanner captured {len(unique_signals)} niche signals across OpenAI, Google, OpenRouter, HN, GitHub, Reddit & HuggingFace.")
+  return unique_signals[:14]
 
 
 def curate_best_trending_topic(signals, api_key, model="claude-sonnet-5", base_url=""):
