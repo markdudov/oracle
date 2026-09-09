@@ -518,7 +518,7 @@ def generate_infographic_card(title, subtitle, steps=None, badge="AI WORKFLOW AR
 def synthesize_human_visual_prompt(post_data, design_notes, api_key, model="gpt-5.6-sol", base_url=""):
   """
   Uses ChatGPT 5.6 Sol as an elite Technical Art Director & Human Illustrator to craft a bespoke,
-  anti-AI, 100% human-grade architectural diagram prompt for gpt-image-2.5-flare.
+  anti-AI, 100% human-grade architectural diagram prompt for gpt-image-2.5-sunburst / flare.
   """
   title = post_data.get("visual_title") or post_data.get("topic") or "Event-Driven System Architecture"
   badge = post_data.get("visual_badge", "SYSTEM DESIGN")
@@ -526,7 +526,7 @@ def synthesize_human_visual_prompt(post_data, design_notes, api_key, model="gpt-
   nodes = post_data.get("visual_nodes") or post_data.get("visual_steps") or []
 
   system_prompt = """You are an elite Senior Staff Systems Architect and Technical Illustrator.
-Your job is to generate a prompt for OpenAI's 'gpt-image-2.5-flare' that will produce an authentic, hand-drawn software architecture diagram sketched on a digital whiteboard (Excalidraw / iPad Apple Pencil style).
+Your job is to generate a prompt for OpenAI's 'gpt-image-2.5-sunburst' (and flare) that will produce an authentic, hand-drawn software architecture diagram sketched on a digital whiteboard (Excalidraw / iPad Apple Pencil style).
 
 CRITICAL DIRECTIVE: THE RESULT MUST LOOK 100% HUMAN-MADE.
 It must look like a real senior software engineer sketched it during a technical architecture review.
@@ -551,7 +551,7 @@ THE ANTI-AI HUMAN DESIGN CODEX:
 3. Incorporate Past Learnings:
    - Carefully review the 'PAST VISUAL DESIGN NOTES' provided by the feedback loop and apply every critique and refinement.
 
-Output ONLY the final detailed prompt for gpt-image-2.5-flare without any introduction, markdown fences, or conversational text."""
+Output ONLY the final detailed prompt for gpt-image-2.5-sunburst without any introduction, markdown fences, or conversational text."""
 
   user_prompt = f"""Create the ultimate human-grade architectural whiteboard sketch prompt for this topic:
 TOPIC / TITLE: {title}
@@ -563,7 +563,7 @@ ARCHITECTURE COMPONENTS / NODES:
 PAST VISUAL DESIGN NOTES & REINFORCEMENT LEARNING FROM DATABASE:
 {design_notes or "Hand-drawn Excalidraw sketch on #121212 canvas with real SQL/JSON syntax and dashed return feedback loops produced maximum credibility. Avoid all neon glow."}
 
-Draft the exact prompt to send to gpt-image-2.5-flare to render this architecture diagram like an authentic human sketch."""
+Draft the exact prompt to send to gpt-image-2.5-sunburst to render this architecture diagram like an authentic human sketch."""
 
   try:
     res = call_ai_chat(
@@ -587,7 +587,7 @@ Draft the exact prompt to send to gpt-image-2.5-flare to render this architectur
 
 def generate_flare_architecture_diagram(post_data, openai_api_key, design_notes=None, api_key=None, model="gpt-5.6-sol", base_url=""):
   """
-  Generates an authentic, human-grade software architecture diagram using OpenAI gpt-image-2.5-flare.
+  Generates an authentic, human-grade software architecture diagram using OpenAI gpt-image-2.5-sunburst (with fallback to gpt-image-2.5-flare).
   Styled as an authentic hand-drawn digital whiteboard sketch (Excalidraw / iPad Apple Pencil).
   Uses ChatGPT 5.6 Sol as an AI Art Director to continually adapt and incorporate past visual design notes.
   Zero neon glow, zero robotic clichés. Falls back gracefully if unavailable.
@@ -619,14 +619,14 @@ def generate_flare_architecture_diagram(post_data, openai_api_key, design_notes=
       "- Box 3: \"PostgreSQL & API Actions\" with neat database cylinder sketch and \"200 OK sent\""
   )
 
-  # 1. Synthesize human visual prompt dynamically using Claude Sonnet 5 (AI Art Director)
-  flare_prompt = None
+  # 1. Synthesize human visual prompt dynamically using ChatGPT 5.6 Sol (AI Art Director)
+  visual_prompt = None
   if api_key:
-    flare_prompt = synthesize_human_visual_prompt(post_data, design_notes, api_key, model=model, base_url=base_url)
+    visual_prompt = synthesize_human_visual_prompt(post_data, design_notes, api_key, model=model, base_url=base_url)
 
   # 2. Fallback to deterministic human whiteboard template if AI synthesis was skipped or failed
-  if not flare_prompt:
-    flare_prompt = f"""An authentic hand-drawn software architecture diagram sketched on a digital whiteboard (Excalidraw / iPad Apple Pencil style).
+  if not visual_prompt:
+    visual_prompt = f"""An authentic hand-drawn software architecture diagram sketched on a digital whiteboard (Excalidraw / iPad Apple Pencil style).
 Aesthetic: Dark mode technical whiteboard (#121212 canvas).
 Hand-drawn sketch lines with subtle organic imperfections, clean architectural handwriting (neat engineer drafting lettering, 100% legible).
 
@@ -648,54 +648,57 @@ Colors & Visual Styling:
 Strictly prohibited:
 No 3D renders, no shiny chrome, no generic AI glowing neon, no futuristic holograms, no artificial gradients, no robotic gloss, no stock clipart."""
 
-  try:
-    log("✨ Calling OpenAI gpt-image-2.5-flare with Human Whiteboard prompt...")
-    payload = {
-        "model": "gpt-image-2.5-flare",
-        "prompt": flare_prompt,
-        "n": 1,
-        "size": "1024x1024"
-    }
-    data = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(
-        "https://api.openai.com/v1/images/generations",
-        data=data,
-        headers={
-            "Authorization": f"Bearer {openai_api_key}",
-            "Content-Type": "application/json"
-        }
-    )
-    with urllib.request.urlopen(req, timeout=90) as resp:
-      res = json.loads(resp.read().decode("utf-8"))
-      data_list = res.get("data", [])
-      if not data_list:
-        log("⚠️ OpenAI Flare returned empty data array.")
-        return None
+  # 3. Try gpt-image-2.5-sunburst first, then fallback to gpt-image-2.5-flare
+  for img_model in ["gpt-image-2.5-sunburst", "gpt-image-2.5-flare"]:
+    try:
+      log(f"✨ Calling OpenAI {img_model} with Human Whiteboard prompt...")
+      payload = {
+          "model": img_model,
+          "prompt": visual_prompt,
+          "n": 1,
+          "size": "1024x1024"
+      }
+      data = json.dumps(payload).encode("utf-8")
+      req = urllib.request.Request(
+          "https://api.openai.com/v1/images/generations",
+          data=data,
+          headers={
+              "Authorization": f"Bearer {openai_api_key}",
+              "Content-Type": "application/json"
+          }
+      )
+      with urllib.request.urlopen(req, timeout=90) as resp:
+        res = json.loads(resp.read().decode("utf-8"))
+        data_list = res.get("data", [])
+        if not data_list:
+          continue
 
-      b64_img = data_list[0].get("b64_json")
-      if not b64_img:
-        img_url = data_list[0].get("url")
-        if img_url:
-          img_req = urllib.request.Request(img_url, headers={"User-Agent": "AIEngine/1.0"})
-          with urllib.request.urlopen(img_req, timeout=20) as img_resp:
-            img_bytes = img_resp.read()
+        b64_img = data_list[0].get("b64_json")
+        if not b64_img:
+          img_url = data_list[0].get("url")
+          if img_url:
+            img_req = urllib.request.Request(img_url, headers={"User-Agent": "AIEngine/1.0"})
+            with urllib.request.urlopen(img_req, timeout=30) as img_resp:
+              img_bytes = img_resp.read()
+          else:
+            continue
         else:
-          log("⚠️ Neither b64_json nor url found in Flare response.")
-          return None
-      else:
-        img_bytes = base64.b64decode(b64_img)
+          img_bytes = base64.b64decode(b64_img)
 
-      media_dir = get_media_dir()
-      ts = int(time.time())
-      out_path = os.path.join(media_dir, f"flare_{ts}.png")
-      with open(out_path, "wb") as f_out:
-        f_out.write(img_bytes)
+        media_dir = get_media_dir()
+        ts = int(time.time())
+        tag = "sunburst" if "sunburst" in img_model else "flare"
+        out_path = os.path.join(media_dir, f"{tag}_{ts}.png")
+        with open(out_path, "wb") as f_out:
+          f_out.write(img_bytes)
 
-      log(f"✅ GPT Image 2.5 Flare architecture diagram generated successfully: {out_path} ({len(img_bytes)} bytes)")
-      return out_path
-  except Exception as e:
-    log(f"⚠️ Error generating Flare diagram: {e}. Gracefully falling back to Pillow infographic...")
-    return None
+        log(f"✅ OpenAI {img_model} architecture diagram generated successfully: {out_path} ({len(img_bytes)} bytes)")
+        return out_path
+    except Exception as e:
+      log(f"⚠️ Warning: {img_model} attempt failed ({e}). Trying next fallback...")
+
+  log("⚠️ All OpenAI image models failed. Gracefully falling back to Pillow infographic...")
+  return None
 
 
 def generate_carousel_deck(topic_data):
@@ -2381,11 +2384,11 @@ if __name__ == "__main__":
     else:
       test_data = {
           "visual_title": "AI Agent Swarm & Event Architecture",
-          "visual_badge": "GPT IMAGE 2.5 FLARE",
+          "visual_badge": "GPT IMAGE 2.5 SUNBURST",
           "visual_subtitle": "Autonomous n8n workflow with zero-cost event orchestration",
           "visual_nodes": [
               {"badge": "01 / INGESTION", "title": "Webhook Inbound Stream", "code": "trigger: webhook.inbound() | validate_signature(hmac)"},
-              {"badge": "02 / COGNITION", "title": "Contextual Agent Core", "code": "agent: parse_context() -> dynamic_reasoning(sonnet5)"},
+              {"badge": "02 / COGNITION", "title": "Contextual Agent Core", "code": "agent: parse_context() -> dynamic_reasoning(gpt-5.6-sol)"},
               {"badge": "03 / DISPATCH", "title": "PostgreSQL & Task Queue", "code": "postgres.upsert() -> dispatch_task()"}
           ]
       }
@@ -2399,24 +2402,24 @@ if __name__ == "__main__":
           base_url=cfg.get("base_url", "")
       )
       print(f"Result: {p}")
-  elif cmd == "set_flare_topic":
+  elif cmd in ["set_flare_topic", "set_sunburst_topic"]:
     topic = {
-        "title": "OpenAI GPT Image 2.5 Flare vs Code-Based Rendering (Pillow/Graphviz): Can Generative AI Finally Render Architecture Diagrams Without Hallucinations?",
-        "source": "OpenAI Official Release & Developer Benchmark",
-        "url": "https://openai.com/index/gpt-image-2-5-flare",
-        "why_relevant": "OpenAI released GPT Image 2.5 Flare with 50% faster latency, crisp vector rendering, and readable typography, prompting engineering teams to reconsider how system design diagrams are generated.",
-        "core_angle": "Direct developer benchmark: AI image generation (Flare) vs deterministic declarative code (Pillow / Graphviz / Mermaid). Testing text fidelity, layout alignment, latency (7s vs 14ms), and when each should be used in production workflows.",
-        "visual_theme": "Event-Driven AI Agent Swarm Architecture (Ingestion, Contextual Reasoning, Automated Execution)",
+        "title": "OpenAI GPT Image 2.5 Sunburst & Flare vs Declarative Code (Pillow/Mermaid): Can Generative AI Finally Render Production-Grade Architecture Diagrams?",
+        "source": "OpenAI Official Models Benchmark & Engineering Testing",
+        "url": "https://openai.com/index/gpt-image-2-5-sunburst",
+        "why_relevant": "OpenAI released GPT Image 2.5 Sunburst and Flare with unprecedented typographic fidelity, micro-layout alignment, and complex DAG reasoning, challenging deterministic code-based diagram generators.",
+        "core_angle": "Direct developer benchmark: AI image generation (Sunburst & Flare) vs deterministic declarative code (Pillow / Graphviz / Mermaid). Comparing text hallucination rates, spatial node alignment, latency (40s vs 14ms), and when generative models belong in automated CI/CD pipelines.",
+        "visual_theme": "Modern Event-Driven Microservices & AI Agent Architecture (Ingestion, gpt-5.6-sol Cognitive Core, PostgreSQL State Engine)",
         "force_format": "infographic",
         "force_flare": True
     }
     set_upcoming_topic(topic)
-    print("Successfully set tomorrow's topic to GPT Image 2.5 Flare showdown!")
+    print("Successfully set upcoming topic to GPT Image 2.5 Sunburst & Flare showdown!")
   elif cmd == "exchange_code":
     code = sys.argv[2] if len(sys.argv) > 2 else ""
     exchange_oauth_code(code)
   else:
     print(
         "Usage: python3 linkedin_ai_engine.py"
-        " [publish|check_and_publish|feedback|check_expiry|exchange_code <code>|test_flare|set_flare_topic]"
+        " [publish|check_and_publish|feedback|check_expiry|exchange_code <code>|test_flare|set_flare_topic|set_sunburst_topic]"
     )
