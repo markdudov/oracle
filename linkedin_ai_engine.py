@@ -755,25 +755,17 @@ def generate_carousel_deck(topic_data, sunburst_cover_path=None):
   clean_badge = (c_data.get("badge") or topic_data.get("visual_badge") or "ARCHITECTURE BLUEPRINT").replace("⚡", "").replace("✦", "").strip().upper()
 
   # -------------------------------------------------------------
-  # SLIDE 1: SUNBURST HAND-DRAWN COVER (OR DETERMINISTIC HERO)
+  # SLIDE 1: PURE SUNBURST DIAGRAM (ZERO ARTIFICIAL OVERLAYS)
   # -------------------------------------------------------------
-  s1, d1 = base_slide(1)
   if sunburst_cover_path and os.path.exists(sunburst_cover_path):
     try:
       with Image.open(sunburst_cover_path) as s_img:
-        s_copy = s_img.copy()
-        s_copy.thumbnail((1060, 990), Image.Resampling.LANCZOS)
-        sw, sh = s_copy.size
-        px = 70 + (1060 - sw) // 2
-        py = 95 + (1005 - sh) // 2
-        d1.rounded_rectangle([px - 4, py - 4, px + sw + 4, py + sh + 4], radius=16, fill="#0A0F1D", outline="#10B981", width=2)
-        s1.paste(s_copy, (px, py))
-        # Top right header indicator
-        d1.rounded_rectangle([W - 350, 36, W - 70, 70], radius=6, fill="#064E3B", outline="#10B981", width=1)
-        d1.text((W - 335, 45), f"[ {clean_badge[:22]} ]", fill="#10B981", font=font_tag)
+        s1 = s_img.convert("RGB")
     except Exception as err:
-      log(f"⚠️ Error embedding Sunburst cover into Slide 1: {err}")
+      log(f"⚠️ Error loading Sunburst cover: {err}")
+      s1, d1 = base_slide(1)
   else:
+    s1, d1 = base_slide(1)
     d1.rounded_rectangle([70, 150, 380, 185], radius=6, fill="#064E3B", outline="#10B981", width=1)
     d1.text((85, 158), f"[ {clean_badge[:22]} ]", fill="#10B981", font=font_tag)
 
@@ -2434,7 +2426,7 @@ if __name__ == "__main__":
         log(f"🖼️ Using existing diagram for Slide 1: {sunburst_path}")
     p = generate_carousel_deck(test_data, sunburst_cover_path=sunburst_path)
     print(f"Result: {p}")
-  elif cmd in ["set_flare_topic", "set_sunburst_topic", "set_carousel_topic"]:
+  elif cmd in ["set_flare_topic", "set_sunburst_topic"]:
     topic = {
         "title": "OpenAI GPT Image 2.5 Sunburst & Flare vs Declarative Code (Pillow/Mermaid): Can Generative AI Finally Render Production-Grade Architecture Diagrams?",
         "source": "OpenAI Official Models Benchmark & Engineering Testing",
@@ -2442,11 +2434,11 @@ if __name__ == "__main__":
         "why_relevant": "OpenAI released GPT Image 2.5 Sunburst and Flare with unprecedented typographic fidelity, micro-layout alignment, and complex DAG reasoning, challenging deterministic code-based diagram generators.",
         "core_angle": "Direct developer benchmark: AI image generation (Sunburst & Flare) vs deterministic declarative code (Pillow / Graphviz / Mermaid). Comparing text hallucination rates, spatial node alignment, latency (40s vs 14ms), and when generative models belong in automated CI/CD pipelines.",
         "visual_theme": "Modern Event-Driven Microservices & AI Agent Architecture (Ingestion, gpt-5.6-sol Cognitive Core, PostgreSQL State Engine)",
-        "force_format": "carousel",
+        "force_format": "infographic",
         "force_flare": True
     }
     set_upcoming_topic(topic)
-    print("Successfully set upcoming topic to Hybrid Sunburst PDF Carousel showdown!")
+    print("Successfully set upcoming topic to pure Sunburst Architecture Infographic showdown!")
   elif cmd == "exchange_code":
     code = sys.argv[2] if len(sys.argv) > 2 else ""
     exchange_oauth_code(code)
