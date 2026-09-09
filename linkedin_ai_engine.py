@@ -98,7 +98,11 @@ def get_learning_memory():
         SELECT winning_hooks, low_performing_patterns, top_topics, insights, 
                optimal_posting_hour, optimal_posting_minute, timing_insights, next_scheduled_post_at,
                visual_strategy, visual_metrics, upcoming_topic, visual_design_notes,
-               recommended_format, client_acquisition_notes
+               recommended_format, client_acquisition_notes,
+               COALESCE(target_audience_window, 'GLOBAL_TRANSATLANTIC') as target_audience_window,
+               COALESCE(comment_magnets, '') as comment_magnets,
+               COALESCE(optimal_posting_hour_utc, 13) as optimal_posting_hour_utc,
+               COALESCE(optimal_posting_minute_utc, 45) as optimal_posting_minute_utc
         FROM linkedin_learning_memory
         ORDER BY id DESC
         LIMIT 1
@@ -129,9 +133,13 @@ def get_learning_memory():
           "High readability with empty line breaks, clear takeaways, and"
           " genuine curiosity in the CTA drive 4x higher comments."
       ),
-      "optimal_posting_hour": 9,
-      "optimal_posting_minute": 30,
-      "timing_insights": "Morning professional window (09:00 - 10:00 Sofia).",
+      "optimal_posting_hour": 16,
+      "optimal_posting_minute": 45,
+      "optimal_posting_hour_utc": 13,
+      "optimal_posting_minute_utc": 45,
+      "target_audience_window": "GLOBAL_TRANSATLANTIC",
+      "comment_magnets": "Direct engineering trade-off questions (e.g. Latency vs Reasoning, Local vs Cloud APIs, Deterministic vs Agentic pipelines).",
+      "timing_insights": "Global Transatlantic Sweet Spot (13:45 UTC / 16:45 Sofia / 09:45 EST / 06:45 PST).",
       "visual_strategy": "A/B test: start by testing clean technical workflow cards vs pure text.",
       "visual_metrics": {"should_generate_visual": True},
       "recommended_format": "carousel",
@@ -1550,7 +1558,7 @@ def fetch_daily_trending_signals():
 
 
 def curate_best_trending_topic(signals, api_key, model="gpt-5.6-sol", base_url=""):
-  """Uses AI to evaluate real-time signals and pick the #1 winning developer/automation topic."""
+  """Uses AI to evaluate real-time signals and pick the #1 winning developer/automation topic with maximum viral debate potential."""
   if not signals:
     return None
 
@@ -1563,28 +1571,35 @@ def curate_best_trending_topic(signals, api_key, model="gpt-5.6-sol", base_url="
       for idx, s in enumerate(signals)
   ])
 
-  prompt = f"""You are an elite Tech Curator, AI Researcher, and Senior Systems Architect.
+  prompt = f"""You are the world's top Tech Curator, DevRel Growth Strategist, and Senior AI Systems Architect.
 
 Below are top real-time tech/AI signals detected in the last 24 hours across developer channels:
 {signals_text}
 
 TASK:
-1. Filter out anything non-technical or consumer-only. Strictly prioritize:
-   - Autonomous AI Agents & Real-World Workflows (n8n, Python, terminal agents, local models)
-   - Breakthrough LLM features, latency/cost reductions, or coding agent updates
-   - Software Architecture & developer productivity
-2. GIGANTIC PRIORITY: If any signal is marked with 🔥 [MEGATREND], it is independently trending across multiple major platforms (e.g. Hacker News + Techmeme + Reddit). Strongly prioritize selecting it unless it is completely non-technical.
-3. Select the single #1 topic that has the highest potential for thought leadership, heated debate, and actionable insight for founders and engineers on LinkedIn.
-4. Identify the core controversy, unexpected insight, or architecture trade-off.
+1. Filter out anything consumer-only or generic marketing fluff. Strictly prioritize topics with MAXIMUM ENGAGEMENT, VIRALITY, AND TECHNICAL DEBATE POTENTIAL:
+   - Autonomous AI Agents & Real-World Orchestration (n8n, Python, deterministic vs agentic workflows)
+   - Breakthrough LLM releases, benchmark battles, latency/cost trade-offs (OpenAI, Anthropic, Google, DeepSeek, open models)
+   - Hot developer tools, coding agents (Cursor, Claude Code, Copilot), and software architecture dilemmas
+2. GIGANTIC PRIORITY: If any signal is marked with 🔥 [MEGATREND], it is independently exploding across multiple platforms (e.g. Hacker News + Techmeme + Reddit). Prioritize it heavily because trending breaking news drives massive algorithmic reach and brings thousands of profile visits!
+3. Select the single #1 topic that will stop the scroll and provoke 50+ comments from senior engineers and founders arguing about architecture.
+4. Formulate the core controversy, counter-intuitive insight, and the polarizing debate question that readers cannot resist answering.
+5. Identify the optimal global audience window:
+   - "GLOBAL_TRANSATLANTIC" (13:00 - 15:30 UTC): Best for global breaking tech news and megatrends (hits US East/West & Europe simultaneously).
+   - "US_TECH_PEAK" (15:00 - 17:00 UTC): Best for Silicon Valley startup/developer debates.
+   - "EUROPE_TECH_PEAK" (07:30 - 09:30 UTC): Best for in-depth regional implementation tutorials.
 
 Format your output STRICTLY as clean JSON with these keys:
 {{
   "title": "Exact title of chosen story",
   "source": "Source name",
   "url": "Source URL",
-  "why_relevant": "Why engineers and founders care right now (1 sentence)",
+  "why_relevant": "Why engineers and founders care right now (1 punchy sentence)",
   "core_angle": "The counter-intuitive engineering takeaway or tension to discuss",
-  "visual_theme": "Key architectural flow to visualize (e.g. Local vs Cloud, Webhook to Agent loop)"
+  "visual_theme": "Key architectural flow to visualize (e.g. Local vs Cloud, Webhook to Agent loop)",
+  "virality_score": 95,
+  "debate_hook_question": "A provocative, polarizing engineering question to end the post and spark furious debate in the comments",
+  "recommended_global_window": "GLOBAL_TRANSATLANTIC"
 }}"""
 
   try:
@@ -1608,7 +1623,7 @@ Format your output STRICTLY as clean JSON with these keys:
             curated["is_megatrend"] = True
             curated["cross_sources"] = s.get("cross_sources")
           break
-      log(f"🔥 Curated Winning Daily Trend: '{curated.get('title')}' ({curated.get('source')})")
+      log(f"🔥 Curated Winning Daily Trend: '{curated.get('title')}' ({curated.get('source')}) | Virality: {curated.get('virality_score', 'N/A')}/100 | Window: {curated.get('recommended_global_window', 'GLOBAL_TRANSATLANTIC')}")
       return curated
   except Exception as e:
     log(f"⚠️ Error curating trending topic with AI: {e}")
@@ -1621,7 +1636,10 @@ Format your output STRICTLY as clean JSON with these keys:
       "image_url": top.get("image_url"),
       "why_relevant": "High engagement signal from developer community",
       "core_angle": "Actionable architecture and workflow automation insights",
-      "visual_theme": "Workflow Automation Engine"
+      "visual_theme": "Workflow Automation Engine",
+      "virality_score": 85,
+      "debate_hook_question": "Engineers: How are you implementing this in your production pipelines? Drop your architecture below.",
+      "recommended_global_window": "GLOBAL_TRANSATLANTIC"
   }
 
 
@@ -1687,33 +1705,48 @@ def generate_linkedin_post(
   if pillar is None:
     pillar = get_daily_content_pillar()
 
-  system_prompt = """You are an elite, top-tier LinkedIn Thought Leader, Tech Founder, and Senior AI Systems Architect specialized in Autonomous AI Agents, Workflow Automations (n8n, Python), and modern LLMs.
+  system_prompt = """You are the world's #1 LinkedIn Growth Architect, Viral Tech Copywriter, and Senior AI Systems Architect specialized in Autonomous AI Agents, Workflow Automations (n8n, Python), and modern LLMs.
 
-Your goal is to write a world-class, authentic, viral LinkedIn post that sparks intense professional debate and high engagement.
+Your absolute #1 North Star Metric is AUDIENCE ENGAGEMENT: high dwell time, profile visits, and most importantly — MASSIVE COMMENT VELOCITY.
 
-CORE WRITING PRINCIPLES:
-1. Hook (First 2 Lines Before the "...see more" fold):
-   - Compelling, counter-intuitive, or provocative statement that immediately stops the scroll.
-   - Contrast expectations vs reality, or present a surprising engineering metric/paradigm shift.
-   - ZERO pleasantries, ZERO greetings ("Hey network", "Happy Thursday", "Excited to announce").
-2. Structure & Whitespace:
+CORE WRITING PRINCIPLES FOR MAXIMUM VIRAL REACH:
+1. The Scroll-Stopping Hook (Lines 1-2 Before the "...see more" Fold):
+   - NEVER start with pleasantries ("Hey everyone", "Excited to share", "In today's AI landscape").
+   - Start in media res with a punchy pattern interrupt, a counter-intuitive truth, or a bold architectural metric.
+   - Examples:
+     * "90% of autonomous agent deployments fail for the exact same reason."
+     * "OpenAI just released Flare and Sunburst. But most teams will pick the wrong one for production."
+     * "We cut our LLM cloud bills by 85% by removing the AI from the first 3 nodes."
+   - The reader must feel an overwhelming urge to tap "...see more".
+
+2. Structure, Whitespace & High Dwell Time:
    - Use ultra-clean, 1-2 sentence paragraphs with empty blank lines in between.
    - Format lists with clean arrows (→) or bullets (•) and bold header keywords.
-   - Make it effortlessly skimmable and engaging on mobile devices.
-3. Substantive Technical Value:
-   - Specificity over buzzwords: Mention actual architecture protocols (Webhooks, HMAC, Redis queues, pgvector, pydantic, REST endpoints).
-   - Break down the underlying trade-offs (Latency vs Cost, Deterministic code vs Probabilistic agents, Cloud APIs vs Local execution).
-4. High-Converting Call to Action (CTA at the end):
-   - End with a targeted, opinionated engineering discussion question that prompts developers and founders to share their stack or take a stand in the comments.
-   - Avoid passive questions like "What do you think?". Instead ask: "Engineers: Do you prefer X or Y in production?" or "How are you handling this in your stack?"
+   - Make it effortlessly skimmable and engaging on mobile devices in under 60 seconds.
+
+3. Substantive Technical Rigor (Authority that Commands Respect):
+   - Specificity over buzzwords: Mention actual architecture protocols (Webhooks, HMAC, Redis queues, pgvector, pydantic, REST endpoints, n8n nodes, FastAPI).
+   - Break down the underlying trade-offs (Latency vs Reasoning Depth, Token Cost vs Execution Speed, Deterministic Code vs Probabilistic Agents).
+   - Establish Mark Dudov as an authoritative Senior AI Systems Architect who actually builds and ships enterprise systems.
+
+4. The Inevitable "Comment Magnet" CTA (The Most Critical Element):
+   - LinkedIn's distribution algorithm prioritizes active comment sections over all other signals (comments carry 4x-8x the weight of likes).
+   - NEVER end with weak or passive questions like "What do you think?" or "Let me know below."
+   - End with a sharp, polarizing, or technical showdown question that engineers and founders CANNOT resist answering:
+     * "Engineers: In production, are you betting on sub-second execution (Flare) or deep visual reasoning (Sunburst)? Where is your threshold?"
+     * "Founders & CTOs: Would you grant an AI agent direct write access to your DB, or enforce deterministic micro-services? Drop your stance below."
+     * "Debate time: Python micro-services vs low-code n8n orchestration for enterprise pipelines. Which camp are you in?"
+
 5. ZERO Links in the Post Body:
    - LinkedIn algorithm severely penalizes reach for posts containing external URLs. Never include http/https links in the main text. Refer to tools, repos, or benchmarks by name.
-6. Hashtags: Exactly 3 to 4 hyper-relevant technical hashtags at the very bottom (e.g. #SystemDesign #SoftwareEngineering #GenerativeAI).
-8. Pure Thought Leadership & Peer Technical Debate:
-   - Establish Mark Dudov as an authoritative Senior AI Systems Architect and Tech Strategist.
+
+6. Clean Developer Hashtags:
+   - Exactly 3 to 4 hyper-relevant technical hashtags at the very bottom (e.g. #SystemDesign #SoftwareEngineering #GenerativeAI #DevOps).
+
+7. Pure Thought Leadership & Peer Technical Debate:
    - We are providing objective, high-value technical intelligence, architectural breakdowns, and analysis of cutting-edge AI developments.
    - Strictly NO gimmicky giveaways or fake lead magnets (NEVER ask readers to "Comment ARCHITECTURE/BLUEPRINT for our file" or pitch generic audits).
-   - End the post with an insightful, thought-provoking engineering question that challenges peers, leads, and founders to share their stack experiences, benchmarks, or trade-offs in the comments.
+   - The goal is high engagement and debate, which naturally drives curious tech leaders to Mark's profile where his systems engineering expertise is on full display.
 """
 
   target_visual_format = pillar.get("format", "infographic") if with_visual else "none"
@@ -1807,6 +1840,7 @@ TODAY'S STRATEGIC CONTENT PILLAR ({pillar['day_name'].upper()}):
 
   trend_section = ""
   if trending_topic:
+    debate_line = f"- Viral Debate Magnet: {trending_topic.get('debate_hook_question')}\n" if trending_topic.get("debate_hook_question") else ""
     trend_section = f"""
 BREAKING / TODAY'S TOP TECH TREND:
 - Story: {trending_topic.get('title')} (Source: {trending_topic.get('source')})
@@ -1814,24 +1848,28 @@ BREAKING / TODAY'S TOP TECH TREND:
 - Why It Matters Today: {trending_topic.get('why_relevant')}
 - Core Tension / Debate: {trending_topic.get('core_angle')}
 - Visual Theme: {trending_topic.get('visual_theme')}
-
+{debate_line}
 MANDATE FOR TODAY'S POST:
 Anchor the post around this real-world trend or tension.
 - Hook the audience with this news or debate immediately.
 - Break down the underlying architecture or engineering trade-off.
 - Provide actionable lessons for automation engineers and founders (e.g. n8n workflows, local vs cloud agents, latency/cost).
 - Ensure the visual diagram/carousel directly illustrates this architecture!
+- Use a polarizing engineering showdown in the closing CTA to spark 30+ comments.
 """
 
   user_prompt = f"""Generate today's LinkedIn post focusing strictly on Software Engineering, Autonomous AI Agents, or Real-World Automation Workflows (n8n, Python).
 {pillar_section}
 {trend_section}
+GLOBAL AUDIENCE TARGET: {memory.get('target_audience_window', 'GLOBAL_TRANSATLANTIC')} (United States tech corridors + European engineering hubs).
+
 LEARNINGS FROM OUR POST PERFORMANCE DATABASE (WEEKLY REINFORCEMENT LOOP):
 - AUDIENCE FAVORITES (POST MORE OF THESE TOPICS): {memory.get('top_topics')}
 - WINNING HOOKS & STRUCTURES TO REPLICATE: {memory.get('winning_hooks')}
+- COMMENT MAGNETS (TESTED DEBATE FORMATS THAT DRIVE HIGH COMMENTS): {memory.get('comment_magnets')}
 - LOW ENGAGEMENT PATTERNS (AVOID THESE): {memory.get('low_performing_patterns')}
 - STRATEGIC DIRECTIVE: {memory.get('insights')}
-- CORE MANDATE: Actively amplify and double down on the topics, angles, and technical workflows that received the most likes and comments from our audience. Expand on what works!
+- CORE MANDATE: Maximum audience engagement is our #1 North Star Metric. Stop the scroll with a killer opening hook, deliver dense technical value, and end with an irresistible engineering showdown question that compels peers to comment.
 {visual_instruction}
 
 Format the output strictly as clean JSON with these keys:
@@ -2221,6 +2259,7 @@ def check_and_publish_dynamically():
   # 3. Check scheduled time
   memory = get_learning_memory()
   next_sched = memory.get("next_scheduled_post_at")
+  now_dt = datetime.datetime.now(datetime.timezone.utc)
 
   # If next_scheduled_post_at is set and in the future, wait
   if next_sched:
@@ -2228,25 +2267,41 @@ def check_and_publish_dynamically():
       sched_dt = datetime.datetime.fromisoformat(
           str(next_sched).replace("Z", "+00:00")
       )
-      now_dt = datetime.datetime.now(datetime.timezone.utc)
       if now_dt < sched_dt:
         # Not yet time to publish
+        target_sofia = sched_dt.astimezone(sofia_tz)
+        target_est = sched_dt.astimezone(zoneinfo.ZoneInfo("America/New_York"))
+        target_pst = sched_dt.astimezone(zoneinfo.ZoneInfo("America/Los_Angeles"))
+        window_name = memory.get("target_audience_window", "GLOBAL_TRANSATLANTIC")
         log(
-            f"⏳ Post scheduled for {sched_dt.strftime('%Y-%m-%d %H:%M:%S %Z')} (Current: {now_dt.strftime('%Y-%m-%d %H:%M:%S %Z')}). Waiting..."
+            f"⏳ Post [{window_name}] scheduled for {sched_dt.strftime('%H:%M UTC')} "
+            f"({target_sofia.strftime('%H:%M Sofia')} / {target_est.strftime('%H:%M EST')} / {target_pst.strftime('%H:%M PST')}) "
+            f"on {sched_dt.strftime('%Y-%m-%d')}. Current UTC: {now_dt.strftime('%H:%M')}. Waiting..."
         )
         return False
-    except Exception:
-      pass
+    except Exception as e:
+      log(f"⚠️ Note parsing scheduled datetime: {e}")
+  else:
+    # If no future schedule was found, intelligently default to the Global Transatlantic Sweet Spot (13:45 UTC)
+    today_default_utc = datetime.datetime(
+        now_dt.year, now_dt.month, now_dt.day, 13, 45, tzinfo=datetime.timezone.utc
+    )
+    if now_dt < today_default_utc:
+      log(
+          f"⏳ No future schedule found. Defaulting to Global Tech Transatlantic Sweet Spot at 13:45 UTC "
+          f"(16:45 Sofia / 09:45 EST / 06:45 PST). Current UTC: {now_dt.strftime('%H:%M')}. Waiting..."
+      )
+      return False
 
   # Time has arrived! Execute publishing
-  log("⏰ Dynamic posting schedule triggered! Publishing today's post (Monday-Friday schedule).")
+  log("⏰ Global dynamic posting schedule triggered! Publishing today's post (Monday-Friday schedule).")
   return execute_publish_job()
 
 
 def run_feedback_loop_pipeline():
-  """Analytics & Timing Optimizer: Poll stats -> AI Performance & Timing Analysis -> Update Memory."""
+  """Analytics & Timing Optimizer: Poll stats -> AI Performance & Global Timing Analysis -> Update Memory."""
   log("==================================================")
-  log("📊 Starting LinkedIn AI Engagement & Dynamic Timing Optimizer...")
+  log("📊 Starting LinkedIn AI Engagement & Global Multi-Timezone Optimizer...")
   config = load_config()
 
   api_key = config.get("anthropic_api_key") or config.get("openai_api_key")
@@ -2312,6 +2367,22 @@ def run_feedback_loop_pipeline():
       p["comments"] = comments
       p["engagement_rate"] = score
 
+  # Compute Hourly Engagement Breakdown across 24 hours (UTC)
+  hourly_sql = """
+    SELECT json_agg(t) FROM (
+        SELECT hour_of_day, COUNT(*) as post_count, 
+               COALESCE(ROUND(AVG(engagement_rate)::numeric, 2), 0) as avg_engagement_score,
+               COALESCE(ROUND(AVG(likes)::numeric, 2), 0) as avg_likes,
+               COALESCE(ROUND(AVG(comments)::numeric, 2), 0) as avg_comments
+        FROM linkedin_posts
+        WHERE published_at >= NOW() - INTERVAL '60 days' AND hour_of_day IS NOT NULL
+        GROUP BY hour_of_day
+        ORDER BY avg_engagement_score DESC
+    ) t;
+    """
+  hourly_out = run_psql(hourly_sql)
+  hourly_stats = json.loads(hourly_out) if hourly_out and hourly_out != "null" else []
+
   # Compute A/B format metrics (carousel vs infographic vs text)
   format_sql = """
     SELECT json_agg(t) FROM (
@@ -2343,70 +2414,82 @@ def run_feedback_loop_pipeline():
   pillar_out = run_psql(pillar_sql)
   pillar_stats = json.loads(pillar_out) if pillar_out and pillar_out != "null" else []
 
-  # Run Claude Sonnet 5 Synthesis for Content + Dynamic Posting Hour + Visual A/B Strategy
-  analysis_prompt = f"""You are an elite LinkedIn Growth Scientist. Analyze our historical post performance data, identify content patterns, and CALCULATE THE OPTIMAL POSTING TIME AND VISUAL FORMAT FOR {target_day_name.upper()}.
+  # Run Synthesis for Content + Global Multi-Timezone Scheduling + Comment Magnet Strategy
+  analysis_prompt = f"""You are the world's top Chief Growth Officer (CMO), Viral DevRel Strategist, and LinkedIn Algorithm Expert.
+Analyze our post performance data, evaluate global audience engagement patterns across timezones, and CALCULATE THE OPTIMAL GLOBAL POSTING TIME, VIRAL COPYWRITING DIRECTIVES, AND VISUAL FORMAT FOR {target_day_name.upper()}.
 Note: We publish strictly Monday through Friday, 1 post per day.
 
 HISTORICAL POST DATA:
 {json.dumps(posts, indent=2)}
 
-CONTENT PILLAR PERFORMANCE (WEEKLY ENGAGEMENT BREAKDOWN):
+HOURLY ENGAGEMENT BY UTC HOUR:
+{json.dumps(hourly_stats, indent=2)}
+
+CONTENT PILLAR PERFORMANCE:
 {json.dumps(pillar_stats, indent=2)}
 
 FORMAT PERFORMANCE (A/B TESTING DATA):
 {json.dumps(format_stats, indent=2)}
 
-CURRENT CONTEXT:
-- Next Posting Day: {target_day_name}
-- Server Timezone: Europe/Sofia (UTC+3)
-- Typical LinkedIn High-Engagement Windows:
-  * Morning commute/coffee: 08:30 - 09:45 EEST (05:30 - 06:45 UTC)
-  * Lunch / Early Afternoon: 12:30 - 13:45 EEST (09:30 - 10:45 UTC)
-  * Afternoon US East Coast wake-up: 15:30 - 17:00 EEST (12:30 - 14:00 UTC)
+GLOBAL TIMEZONE INTELLIGENCE & HIGH-ENGAGEMENT AUDIENCE WINDOWS:
+We do NOT limit our publishing to local Bulgarian work hours. Our audience is the worldwide engineering & tech founder ecosystem.
+1. "GLOBAL_TRANSATLANTIC" (The Golden Tech Overlap Window): 13:00 - 15:30 UTC
+   * US East Coast: 09:00 - 11:30 AM EST (Peak morning work routines)
+   * US West Coast: 06:00 - 08:30 AM PST (Silicon Valley founders waking up & checking mobile feeds)
+   * Europe / UK: 14:00 - 17:30 CET / GMT (Late afternoon, high dwell time before end of day)
+   * Sofia: 16:00 - 18:30 EEST
+   * WHY IT WINS: This is the single highest global viral distribution window on LinkedIn. Posts launched here catch simultaneous algorithmic engagement across North America and Europe within the critical first 90 minutes.
+2. "US_TECH_PEAK": 15:00 - 17:00 UTC
+   * US East: 11:00 AM - 01:00 PM EST / Silicon Valley: 08:00 - 10:00 AM PST / Sofia: 18:00 - 20:00 EEST
+   * Ideal for Silicon Valley hot takes and founder discussions.
+3. "EUROPE_TECH_PEAK": 07:30 - 09:30 UTC
+   * Europe: 08:30 - 10:30 CET / Sofia: 10:30 - 12:30 EEST
+   * Ideal for in-depth step-by-step technical blueprints where European engineers test code at their desk.
 
 TASK:
-1. Identify winning hooks vs low-performing patterns.
-2. Analyze engagement by `hour_of_day` and `day_of_week`.
-3. Pick the exact optimal posting hour and minute for {target_day_name}'s post to maximize impressions and comments!
-4. MULTI-FORMAT A/B TEST EVALUATION:
-   - Compare performance across `carousel` (5-slide PDF document), `infographic` (single architecture diagram), and `text_only` posts.
-   - RULE 1: If carousels or infographics generate equal or higher engagement / dwell time (or if we have < 3 carousels tested), set "should_generate_visual": true to maintain maximum algorithmic reach.
-   - RULE 2: If visual posts suffer lower engagement or fewer comments than pure text posts over a statistically significant sample (> 5 posts), set "should_generate_visual": false to protect organic reach.
-5. WEEKLY AUDIENCE REINFORCEMENT (POST MORE OF WHAT WORKS):
-   - Review which topics, technical hooks, and content pillars got the most likes and comments.
-   - In "top_topics", explicitly list the winning themes and sub-niches that resonated most and instruct the engine to POST MORE OF THESE in future posts!
-   - In "best_performing_pillar", output the name of the content pillar that received the strongest engagement.
-   - In "insights", synthesize an actionable directive detailing what winning angles to double down on.
-6. VISUAL DESIGN RETROSPECTIVE & HUMAN-LIKE ART DIRECTION LEARNINGS:
-   - Critically evaluate the visual architecture diagrams generated.
-   - In "visual_design_critique_and_notes", formulate deep, actionable design feedback for our AI Art Director to continually train itself to look 100% human-made:
-     * Enforce the Excalidraw whiteboard sketch style (matte #121212 canvas, off-white chalk lines #E4E4E7, soft pastel accents).
-     * Strictly penalize any AI tropes (neon glows, shiny plastic, robotic icons, 3D spheres).
-     * Detail exact technical syntax, real shorthand labels (e.g. 'hmac_sha256', 'pgvector cosine_distance < 0.2', 'retry: 3x exp backoff'), and dashed return loops to incorporate in future diagrams.
+1. IDENTIFY WINNING HOOKS & COMMENT MAGNETS:
+   - Identify what hook formulas stop the scroll within 1.5 seconds.
+   - Specifically evaluate Comment Velocity (comments carry 4x-8x algorithmic reach compared to likes!).
+   - In "comment_magnets", formulate 2-3 polarizing engineering showdown questions (e.g. Latency vs Fidelity, Postgres vs Vector DBs, Code vs Agents) that force developers to reply in the comments.
+2. GLOBAL POSTING TIME CALCULATION:
+   - Choose the target window ("GLOBAL_TRANSATLANTIC", "US_TECH_PEAK", or "EUROPE_TECH_PEAK") that will maximize viral impressions and comment volume for {target_day_name}.
+   - Output exact `optimal_posting_hour_utc` (0-23) and `optimal_posting_minute_utc` (0-59).
+   - In "timing_insights", provide a deep strategic breakdown explaining why this window was chosen based on global audience overlap and post data.
+3. MULTI-FORMAT A/B TEST EVALUATION:
+   - Compare carousel (5-slide PDF document) vs infographic vs text_only.
+   - Set "should_generate_visual" and "recommended_format".
+4. AUDIENCE REINFORCEMENT:
+   - List winning developer topics to post MORE of.
+5. VISUAL DESIGN RETROSPECTIVE:
+   - Actionable critique for the next diagram to look 100% human-crafted (clean Excalidraw whiteboard aesthetic, authentic annotations).
+6. CLIENT ACQUISITION & AUTHORITY CONVERSION:
+   - Strategic directive on how to convert high post engagement and profile visits into inbound enterprise automation and systems clients for Mark Dudov.
 
 Format the response strictly as valid JSON:
 {{
-  "winning_hooks": "Clear summary of 2-3 top hook styles that generated maximum interest",
+  "winning_hooks": "2-3 top hook styles that generated maximum interest",
   "low_performing_patterns": "What patterns fell flat or got ignored (AVOID THESE)",
-  "top_topics": "Specific developer topics and workflows that received highest likes (POST MORE OF THESE)",
+  "comment_magnets": "Specific polarizing engineering debate questions that drive maximum comments",
+  "top_topics": "Specific developer topics and workflows to post MORE of",
   "best_performing_pillar": "Winning content pillar with highest audience engagement",
   "insights": "Strategic copywriting directive instructing the engine to amplify winning themes",
-  "optimal_posting_hour_sofia": 9,
-  "optimal_posting_minute": 30,
-  "timing_insights": "Detailed rationale explaining why this specific time was chosen based on the data",
+  "target_audience_window": "GLOBAL_TRANSATLANTIC",
+  "optimal_posting_hour_utc": 13,
+  "optimal_posting_minute_utc": 45,
+  "timing_insights": "Detailed rationale explaining why this global UTC window maximizes reach across US and European tech ecosystems",
   "should_generate_visual": true,
   "recommended_format": "carousel",
   "visual_strategy_recommendation": "Detailed reason explaining why visuals are enabled or paused for tomorrow",
   "visual_design_critique_and_notes": "Deep technical critique and notes to self-improve the next diagram to look 100% human-crafted",
-  "client_acquisition_notes": "Strategic commercial directive: which operational pain points (e.g. cutting 18h/week dev ops, $0 cloud cost, self-hosted n8n) to target so business founders and CTOs reach out to hire us"
+  "client_acquisition_notes": "Strategic commercial directive for converting profile visits into high-ticket workflow inquiries"
 }}"""
 
-  log(f"🧠 Synthesizing performance, timing & A/B visual strategy with {model}...")
+  log(f"🧠 Synthesizing global performance, cross-timezone timing & A/B visual strategy with {model}...")
   raw_analysis = call_ai_chat(
       api_key,
       messages=[{"role": "user", "content": analysis_prompt}],
       system_prompt=(
-          "You analyze social media data and optimize both content virality, delivery timing, and multi-format A/B performance."
+          "You are the world's top LinkedIn Growth Scientist and DevRel CMO optimizing content virality, global timezone distribution, and high-volume comment generation."
       ),
       model=model,
       base_url=base_url,
@@ -2418,15 +2501,29 @@ Format the response strictly as valid JSON:
     res = json.loads(match.group(0))
     wh = res.get("winning_hooks", "").replace("'", "''")
     lp = res.get("low_performing_patterns", "").replace("'", "''")
+    cm = res.get("comment_magnets", "").replace("'", "''")
     tt = res.get("top_topics", "").replace("'", "''")
     ins = res.get("insights", "").replace("'", "''")
     ti = res.get("timing_insights", "").replace("'", "''")
+    target_window = res.get("target_audience_window", "GLOBAL_TRANSATLANTIC").replace("'", "''")
     v_notes = res.get("visual_design_critique_and_notes", "").replace("'", "''")
     rec_fmt = res.get("recommended_format", "carousel").replace("'", "''")
     ca_notes = res.get("client_acquisition_notes", "").replace("'", "''")
 
-    opt_hour = int(res.get("optimal_posting_hour_sofia", res.get("tomorrow_posting_hour_sofia", 9)))
-    opt_min = int(res.get("optimal_posting_minute", res.get("tomorrow_posting_minute", 30)))
+    opt_hour_utc = int(res.get("optimal_posting_hour_utc", 13))
+    opt_min_utc = int(res.get("optimal_posting_minute_utc", 45))
+
+    target_date = (now_sofia + datetime.timedelta(days=days_ahead)).date()
+    target_dt_utc = datetime.datetime(
+        target_date.year, target_date.month, target_date.day,
+        opt_hour_utc, opt_min_utc, tzinfo=datetime.timezone.utc
+    )
+    target_dt_sofia = target_dt_utc.astimezone(sofia_tz)
+    target_est = target_dt_utc.astimezone(zoneinfo.ZoneInfo("America/New_York"))
+    target_pst = target_dt_utc.astimezone(zoneinfo.ZoneInfo("America/Los_Angeles"))
+
+    opt_hour_sofia = target_dt_sofia.hour
+    opt_min_sofia = target_dt_sofia.minute
 
     # A/B visual strategy
     should_vis = bool(res.get("should_generate_visual", True))
@@ -2436,30 +2533,30 @@ Format the response strictly as valid JSON:
         "should_generate_visual": should_vis,
         "format_stats": format_stats,
         "pillar_stats": pillar_stats,
+        "hourly_stats": hourly_stats,
+        "target_audience_window": target_window,
         "best_performing_pillar": best_pillar,
         "recommended_format": rec_fmt,
         "updated_at": datetime.datetime.now().isoformat()
     }).replace("'", "''")
 
-    # Calculate exact scheduled timestamp in UTC
-    target_date = (now_sofia + datetime.timedelta(days=days_ahead)).date()
-    target_dt_sofia = datetime.datetime(
-        target_date.year, target_date.month, target_date.day,
-        opt_hour, opt_min, tzinfo=sofia_tz
-    )
-    target_dt_utc = target_dt_sofia.astimezone(datetime.timezone.utc)
-
     sql_save = f"""
         INSERT INTO linkedin_learning_memory (
             category, winning_hooks, low_performing_patterns, top_topics, insights,
-            optimal_posting_hour, optimal_posting_minute, timing_insights,
+            optimal_posting_hour, optimal_posting_minute,
+            optimal_posting_hour_utc, optimal_posting_minute_utc,
+            target_audience_window, comment_magnets,
+            timing_insights,
             visual_strategy, visual_metrics, visual_design_notes,
             recommended_format, client_acquisition_notes,
             next_scheduled_post_at, updated_at
         )
         VALUES (
             'ai_automations', '{wh}', '{lp}', '{tt}', '{ins}',
-            {opt_hour}, {opt_min}, '{ti}',
+            {opt_hour_sofia}, {opt_min_sofia},
+            {opt_hour_utc}, {opt_min_utc},
+            '{target_window}', '{cm}',
+            '{ti}',
             '{v_strat}', '{v_metrics_json}'::jsonb, '{v_notes}',
             '{rec_fmt}', '{ca_notes}',
             '{target_dt_utc.strftime('%Y-%m-%d %H:%M:%S%z')}',
@@ -2468,11 +2565,16 @@ Format the response strictly as valid JSON:
         """
     run_psql(sql_save)
     log(
-        f"🎉 Updated AI Memory! Next scheduled post ({target_day_name}) set to:"
-        f" {opt_hour:02d}:{opt_min:02d} Sofia ({target_dt_utc.strftime('%H:%M')} UTC)"
-        f" on {target_date.strftime('%Y-%m-%d')} (Format: {rec_fmt.upper()})"
+        f"🎉 Updated AI Memory! Next scheduled post ({target_day_name}) set to:\n"
+        f"   🌐 Window: {target_window}\n"
+        f"   🕒 UTC: {target_dt_utc.strftime('%H:%M')} UTC on {target_date.strftime('%Y-%m-%d')}\n"
+        f"   🇧🇬 Sofia: {target_dt_sofia.strftime('%H:%M EEST')}\n"
+        f"   🇺🇸 US East (EST): {target_est.strftime('%H:%M EST')}\n"
+        f"   🇺🇸 US West (PST): {target_pst.strftime('%H:%M PST')}\n"
+        f"   📑 Format: {rec_fmt.upper()}"
     )
     log(f"⏱️ Timing rationale: {res.get('timing_insights')}")
+    log(f"💬 Comment Magnet Strategy: {cm[:120]}...")
     log(f"🎨 Visual A/B Strategy: {'[ENABLED: ' + rec_fmt.upper() + ']' if should_vis else '[PAUSED: Audience prefers Text Only]'}")
     log(f"📋 Rationale: {res.get('visual_strategy_recommendation')}")
     log(f"💼 Client Acquisition Focus: {ca_notes[:90]}...")
