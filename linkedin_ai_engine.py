@@ -667,7 +667,8 @@ No 3D renders, no shiny chrome, no generic AI glowing neon, no futuristic hologr
               "Content-Type": "application/json"
           }
       )
-      with urllib.request.urlopen(req, timeout=90) as resp:
+      img_timeout = 150 if "sunburst" in img_model else 75
+      with urllib.request.urlopen(req, timeout=img_timeout) as resp:
         res = json.loads(resp.read().decode("utf-8"))
         data_list = res.get("data", [])
         if not data_list:
