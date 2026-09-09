@@ -228,91 +228,204 @@ def get_linkedin_api_version():
   return DEFAULT_LINKEDIN_API_VERSION
 
 
-def generate_infographic_card(title, subtitle, steps, badge="AI & AUTOMATION"):
-  """Generates a clean, high-converting 1200x1200 dark-mode technical infographic card."""
+def generate_infographic_card(title, subtitle, steps=None, badge="AI WORKFLOW ARCHITECTURE", stats=None):
+  """Generates a sleek, high-converting, developer-grade architecture diagram card."""
   try:
     from PIL import Image, ImageDraw, ImageFont
   except ImportError:
     log("⚠️ Pillow not installed; skipping visual generation.")
     return None
 
-  img = Image.new("RGB", (1200, 1200), color="#0B0F17")
+  W, H = 1200, 1200
+  img = Image.new("RGB", (W, H), color="#070A12")
   draw = ImageDraw.Draw(img)
 
-  font_paths = [
-      "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-      "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-      "/System/Library/Fonts/Helvetica.ttc",
-  ]
-  bold_font = None
-  reg_font = None
-  for fp in font_paths:
-    if os.path.exists(fp):
-      if "Bold" in fp or "Helvetica" in fp:
-        bold_font = fp
-      if reg_font is None:
-        reg_font = fp
+  # 1. Background Technical Grid
+  for x in range(40, W, 40):
+    for y in range(40, H, 40):
+      draw.rectangle([x, y, x + 1, y + 1], fill="#151F33")
 
-  try:
-    font_title = ImageFont.truetype(bold_font or reg_font, 46)
-    font_sub = ImageFont.truetype(reg_font, 25)
-    font_step_title = ImageFont.truetype(bold_font or reg_font, 28)
-    font_step_num = ImageFont.truetype(bold_font or reg_font, 28)
-    font_badge = ImageFont.truetype(bold_font or reg_font, 22)
-  except Exception:
-    font_title = font_sub = font_step_title = font_step_num = font_badge = ImageFont.load_default()
+  # Priority Font Loaders (Inter, JetBrains Mono, Roboto, DejaVu)
+  def load_font(font_family, size, bold=False):
+    candidates = []
+    if font_family == "inter":
+      if bold:
+        candidates = [
+            "/usr/share/fonts/opentype/inter/InterDisplay-Bold.otf",
+            "/usr/share/fonts/opentype/inter/Inter-Bold.otf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        ]
+      else:
+        candidates = [
+            "/usr/share/fonts/opentype/inter/Inter-Regular.otf",
+            "/usr/share/fonts/opentype/inter/Inter-Medium.otf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        ]
+    elif font_family == "mono":
+      if bold:
+        candidates = [
+            "/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-Bold.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
+        ]
+      else:
+        candidates = [
+            "/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-Medium.ttf",
+            "/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-Regular.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+        ]
+    for fp in candidates:
+      if os.path.exists(fp):
+        try:
+          return ImageFont.truetype(fp, size)
+        except Exception:
+          pass
+    return ImageFont.load_default()
 
-  # Header badge with dynamic width
-  badge_text = badge.replace("⚡", "").strip().upper()
-  try:
-    bbox = draw.textbbox((0, 0), badge_text, font=font_badge)
-    badge_w = bbox[2] - bbox[0] + 40
-  except Exception:
-    badge_w = 320
-  draw.rounded_rectangle([80, 70, 80 + max(220, badge_w), 125], radius=16, fill="#1E293B", outline="#10B981", width=2)
-  draw.text((100, 84), badge_text, fill="#10B981", font=font_badge)
+  font_title = load_font("inter", 42, bold=True)
+  font_sub = load_font("inter", 20, bold=False)
+  font_node_title = load_font("inter", 24, bold=True)
+  font_mono = load_font("mono", 17, bold=False)
+  font_tag = load_font("mono", 14, bold=True)
+  font_footer = load_font("inter", 19, bold=False)
+  font_stat_val = load_font("inter", 34, bold=True)
+  font_stat_lbl = load_font("inter", 15, bold=False)
 
-  # Title & subtitle
+  # 2. Main Architecture Window
+  x0, y0, x1, y1 = 70, 60, 1130, 1140
+  draw.rounded_rectangle([x0, y0, x1, y1], radius=24, fill="#0D1322", outline="#1E293B", width=2)
+
+  # Window Header
+  draw.line([(x0, y0 + 64), (x1, y0 + 64)], fill="#1E293B", width=2)
+  # Traffic Lights
+  draw.ellipse([x0 + 26, y0 + 24, x0 + 42, y0 + 40], fill="#EF4444")
+  draw.ellipse([x0 + 52, y0 + 24, x0 + 68, y0 + 40], fill="#F59E0B")
+  draw.ellipse([x0 + 78, y0 + 24, x0 + 94, y0 + 40], fill="#10B981")
+
+  # Window Title in center
+  draw.text((x0 + 120, y0 + 24), "pipeline.architecture.ts  —  n8n autonomous engine", fill="#64748B", font=font_mono)
+
+  # Status Pill on right
+  draw.rounded_rectangle([x1 - 175, y0 + 18, x1 - 25, y0 + 46], radius=14, fill="#0F291E", outline="#10B981", width=1)
+  draw.ellipse([x1 - 160, y0 + 29, x1 - 152, y0 + 37], fill="#10B981")
+  draw.text((x1 - 142, y0 + 25), "LIVE SYSTEM", fill="#10B981", font=font_tag)
+
+  # Content Header inside Window
+  clean_badge = badge.replace("⚡", "").replace("✦", "").strip().upper() or "ARCHITECTURE BLUEPRINT"
+  draw.rounded_rectangle([x0 + 50, y0 + 95, x0 + 290, y0 + 122], radius=6, fill="#064E3B", outline="#10B981", width=1)
+  draw.text((x0 + 62, y0 + 100), clean_badge[:26], fill="#10B981", font=font_tag)
+
   clean_title = (title[:42] + "...") if len(title) > 42 else title
-  draw.text((80, 155), clean_title, fill="#F8FAFC", font=font_title)
-  clean_sub = (subtitle[:65] + "...") if len(subtitle) > 65 else subtitle
-  draw.text((80, 225), clean_sub, fill="#94A3B8", font=font_sub)
+  draw.text((x0 + 50, y0 + 135), clean_title, fill="#F8FAFC", font=font_title)
 
-  # Dynamic Steps (up to 3 steps)
-  step_items = steps if isinstance(steps, list) else []
-  if not step_items:
-    step_items = [
-        {"num": "01", "title": "Signal Extraction", "desc": "Filter high-intent triggers autonomously."},
-        {"num": "02", "title": "Claude Reasoning", "desc": "Synthesize deep contextual insights in real-time."},
-        {"num": "03", "title": "Action Dispatch", "desc": "Execute pipeline with zero manual bottlenecks."}
-    ]
+  clean_sub = (subtitle[:75] + "...") if len(subtitle) > 75 else subtitle
+  draw.text((x0 + 50, y0 + 195), clean_sub, fill="#94A3B8", font=font_sub)
 
-  y = 310
-  for i, s in enumerate(step_items[:3]):
-    s_num = str(s.get("num", f"0{i+1}"))
-    s_title = str(s.get("title", f"Step {i+1}"))[:40]
-    s_desc = str(s.get("desc", ""))[:80]
+  # 3 Connected Nodes
+  default_nodes = [
+      {
+          "badge": "01 / INGESTION",
+          "badge_color": "#38BDF8",
+          "badge_bg": "#082F49",
+          "title": "Webhook Event Listener (n8n)",
+          "code": "trigger: webhook.inbound()  |  validate_signature(hmac)  |  status: 200 OK",
+          "meta": "Latency: 14ms   |   Payload: Unstructured Task & Lead Stream"
+      },
+      {
+          "badge": "02 / COGNITION",
+          "badge_color": "#34D399",
+          "badge_bg": "#064E3B",
+          "title": "Contextual Reasoning Agent (LLM Core)",
+          "code": "agent: parse_context()  ->  extract_entities()  ->  synthesize_response()",
+          "meta": "Model: Claude 3.5 / GPT Core   |   Zero Hallucination Guardrails"
+      },
+      {
+          "badge": "03 / DISPATCH",
+          "badge_color": "#A78BFA",
+          "badge_bg": "#3B0764",
+          "title": "Database Upsert & Automated Execution",
+          "code": "postgres.upsert(record)  ->  slack.alert()  ->  email.dispatch(queue)",
+          "meta": "State: Pipeline Completed   |   Zero Human Intervention Required"
+      }
+  ]
 
-    draw.rounded_rectangle([80, y, 1120, y + 220], radius=20, fill="#131B2E", outline="#1E293B", width=2)
-    # Number badge
-    draw.rounded_rectangle([115, y + 45, 195, y + 125], radius=16, fill="#10B981")
-    draw.text((133, y + 67), s_num, fill="#0B0F17", font=font_step_num)
-    # Step title
-    draw.text((225, y + 50), s_title, fill="#F8FAFC", font=font_step_title)
-    # Step description
-    draw.text((225, y + 115), s_desc, fill="#94A3B8", font=font_sub)
-    y += 250
+  node_colors = [
+      ("#38BDF8", "#082F49"),
+      ("#34D399", "#064E3B"),
+      ("#A78BFA", "#3B0764")
+  ]
 
-  # Footer bar (clean typography, no missing emoji glyphs)
-  draw.line([(80, 1090), (1120, 1090)], fill="#1E293B", width=2)
-  draw.text((80, 1120), "Mark Dudov • AI Automation Studio", fill="#64748B", font=font_sub)
-  draw.text((950, 1120), "Save & Repost", fill="#10B981", font=font_sub)
+  items_to_render = []
+  if isinstance(steps, list) and len(steps) > 0:
+    for idx, s in enumerate(steps[:3]):
+      b_color, b_bg = node_colors[idx % len(node_colors)]
+      s_badge = s.get("badge") or f"0{idx+1} / STEP"
+      s_title = s.get("title") or f"Module {idx+1}"
+      s_code = s.get("code") or f"execute: step_{idx+1}() -> validate() -> emit_event()"
+      s_meta = s.get("meta") or s.get("desc") or "Automated execution pipeline"
+      items_to_render.append({
+          "badge": s_badge[:16],
+          "badge_color": b_color,
+          "badge_bg": b_bg,
+          "title": s_title[:38],
+          "code": s_code[:85],
+          "meta": s_meta[:75]
+      })
+  else:
+    items_to_render = default_nodes
+
+  cur_y = y0 + 245
+  for i, n in enumerate(items_to_render[:3]):
+    nx0, ny0, nx1, ny1 = x0 + 50, cur_y, x1 - 50, cur_y + 160
+    draw.rounded_rectangle([nx0, ny0, nx1, ny1], radius=16, fill="#11192C", outline="#22304A", width=1)
+
+    # Badge
+    draw.rounded_rectangle([nx0 + 24, ny0 + 18, nx0 + 175, ny0 + 44], radius=8, fill=n["badge_bg"])
+    draw.text((nx0 + 35, ny0 + 23), n["badge"], fill=n["badge_color"], font=font_tag)
+
+    # Title
+    draw.text((nx0 + 190, ny0 + 19), n["title"], fill="#F1F5F9", font=font_node_title)
+
+    # Code strip
+    draw.rounded_rectangle([nx0 + 24, ny0 + 56, nx1 - 24, ny0 + 102], radius=8, fill="#080C16", outline="#1A2438", width=1)
+    draw.text((nx0 + 38, ny0 + 68), n["code"], fill="#38BDF8", font=font_mono)
+
+    # Meta / Status
+    draw.text((nx0 + 26, ny0 + 120), n["meta"], fill="#64748B", font=font_sub)
+
+    # Connector Arrow to next node
+    if i < len(items_to_render) - 1:
+      conn_x = nx0 + 60
+      draw.line([(conn_x, ny1), (conn_x, ny1 + 35)], fill="#10B981", width=2)
+      draw.polygon([(conn_x - 5, ny1 + 25), (conn_x + 5, ny1 + 25), (conn_x, ny1 + 33)], fill="#10B981")
+
+    cur_y += 200
+
+  # 4. Metrics Strip at bottom
+  my0, my1 = y0 + 875, y0 + 955
+  draw.rounded_rectangle([x0 + 50, my0, x1 - 50, my1], radius=14, fill="#131D33", outline="#1E293B", width=1)
+
+  rendered_stats = stats or [
+      ("80%", "Repetitive Work Automated"),
+      ("$0 / mo", "Zero Added Infrastructure Cost"),
+      ("< 400ms", "End-to-End Execution Latency")
+  ]
+  col_w = (x1 - x0 - 100) / 3
+  for j, item in enumerate(rendered_stats[:3]):
+    val = item[0] if isinstance(item, (list, tuple)) else item.get("val", "")
+    lbl = item[1] if isinstance(item, (list, tuple)) else item.get("lbl", "")
+    cx = x0 + 50 + j * col_w + 30
+    draw.text((cx, my0 + 14), str(val), fill="#10B981", font=font_stat_val)
+    draw.text((cx, my0 + 52), str(lbl), fill="#94A3B8", font=font_stat_lbl)
+
+  # Footer credit line - Minimalist, Authoritative, NO gimmick buttons
+  draw.line([(x0 + 50, y0 + 985), (x1 - 50, y0 + 985)], fill="#1E293B", width=1)
+  draw.text((x0 + 50, y0 + 1010), "Mark Dudov  •  AI & Workflow Automations Studio", fill="#64748B", font=font_footer)
 
   ts = int(time.time())
   out_path = f"/var/lib/linkedin_media/infographic_{ts}.png"
   try:
     img.save(out_path, format="PNG")
-    log(f"🎨 Generated visual infographic card: {out_path}")
+    log(f"🎨 Generated professional architecture card: {out_path}")
     return out_path
   except Exception as e:
     log(f"⚠️ Failed to save image to {out_path}: {e}")
@@ -394,15 +507,20 @@ CORE WRITING PRINCIPLES:
   visual_instruction = ""
   if with_visual:
     visual_instruction = """
-7. INFOGRAPHIC DESIGN: This post will have an accompanying technical workflow diagram card. Also provide:
+7. INFOGRAPHIC ARCHITECTURE DESIGN: This post will have an accompanying technical architecture diagram card. Also provide:
    - "generate_visual": true
-   - "visual_badge": "⚡ AI AGENT WORKFLOW" (or relevant 2-3 word topic)
+   - "visual_badge": "ARCHITECTURE BLUEPRINT" (or relevant 2-3 word topic)
    - "visual_title": "Concise punchy title (max 40 chars)"
-   - "visual_subtitle": "Subtitle explaining the takeaway (max 60 chars)"
-   - "visual_steps": [
-       {"num": "01", "title": "Step 1 title", "desc": "Crisp one-sentence summary"},
-       {"num": "02", "title": "Step 2 title", "desc": "Crisp one-sentence summary"},
-       {"num": "03", "title": "Step 3 title", "desc": "Crisp one-sentence summary"}
+   - "visual_subtitle": "Subtitle explaining the takeaway (max 70 chars)"
+   - "visual_nodes": [
+       {"badge": "01 / INGESTION", "title": "Node title", "code": "trigger: ... | ...", "meta": "Latency: ... | Payload: ..."},
+       {"badge": "02 / COGNITION", "title": "Node title", "code": "agent: ... -> ...", "meta": "Model: ... | Guardrails"},
+       {"badge": "03 / DISPATCH", "title": "Node title", "code": "dispatch: ... -> ...", "meta": "State: ... | Action"}
+     ],
+   - "visual_stats": [
+       {"val": "80%", "lbl": "Tasks Automated"},
+       {"val": "$0 / mo", "lbl": "Infrastructure Cost"},
+       {"val": "< 400ms", "lbl": "Execution Latency"}
      ]"""
 
   user_prompt = f"""Generate today's LinkedIn post focusing on a high-impact topic in AI Tools, Autonomous Agents, or Real-World Automation Workflows.
@@ -418,7 +536,7 @@ Format the output strictly as clean JSON with these keys:
 {{
   "topic": "Concise topic title",
   "hook_type": "The hook strategy used",
-  "content": "The full post ready to publish on LinkedIn"{', "generate_visual": true, "visual_badge": "...", "visual_title": "...", "visual_subtitle": "...", "visual_steps": [{"num":"01","title":"...","desc":"..."}]' if with_visual else ''}
+  "content": "The full post ready to publish on LinkedIn"{', "generate_visual": true, "visual_badge": "...", "visual_title": "...", "visual_subtitle": "...", "visual_nodes": [...], "visual_stats": [...]' if with_visual else ''}
 }}"""
 
   log(f"🧠 Consulting {model} to generate today's LinkedIn post (format: {'infographic card' if with_visual else 'text-only'})...")
@@ -636,10 +754,11 @@ def execute_publish_job():
 
   if should_visual and post_data.get("generate_visual"):
     image_path = generate_infographic_card(
-        title=post_data.get("visual_title", post_data.get("topic", "AI Workflow")),
-        subtitle=post_data.get("visual_subtitle", "Step-by-step architecture & takeaways"),
-        steps=post_data.get("visual_steps", []),
-        badge=post_data.get("visual_badge", "⚡ AI & AUTOMATION")
+        title=post_data.get("visual_title", post_data.get("topic", "AI Workflow Architecture")),
+        subtitle=post_data.get("visual_subtitle", "Zero-cost, event-driven infrastructure eliminating 80% of operational tasks"),
+        steps=post_data.get("visual_nodes", post_data.get("visual_steps", [])),
+        badge=post_data.get("visual_badge", "ARCHITECTURE BLUEPRINT"),
+        stats=post_data.get("visual_stats", None)
     )
     if image_path:
       media_urn = upload_image_to_linkedin(image_path, linkedin_token, author_urn)
