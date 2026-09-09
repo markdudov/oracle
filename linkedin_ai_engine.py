@@ -2381,7 +2381,15 @@ if __name__ == "__main__":
               {"badge": "03 / DISPATCH", "title": "PostgreSQL & Task Queue", "code": "postgres.upsert() -> dispatch_task()"}
           ]
       }
-      p = generate_flare_architecture_diagram(test_data, key)
+      mem = get_learning_memory()
+      reasoning_key = cfg.get("anthropic_api_key") or key
+      p = generate_flare_architecture_diagram(
+          test_data, key,
+          design_notes=mem.get("visual_design_notes"),
+          api_key=reasoning_key,
+          model=cfg.get("model", "claude-sonnet-5"),
+          base_url=cfg.get("base_url", "")
+      )
       print(f"Result: {p}")
   elif cmd == "set_flare_topic":
     topic = {
