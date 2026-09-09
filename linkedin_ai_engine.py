@@ -2488,10 +2488,10 @@ def send_expiry_alert_email(remaining_days, expires_at_str, client_id, alert_ema
   from email.mime.multipart import MIMEMultipart
   from email.mime.text import MIMEText
 
-  host = smtp_cfg.get("smtp_host", "smtp.gmail.com")
-  port = int(smtp_cfg.get("smtp_port", 587))
-  user = smtp_cfg.get("smtp_user", alert_email)
-  pwd = smtp_cfg.get("smtp_pass")
+  host = smtp_cfg.get("smtp_host") or (smtp_cfg.get("smtp", {}).get("smtp_host") if isinstance(smtp_cfg.get("smtp"), dict) else None) or "smtp.gmail.com"
+  port = int(smtp_cfg.get("smtp_port") or (smtp_cfg.get("smtp", {}).get("smtp_port") if isinstance(smtp_cfg.get("smtp"), dict) else None) or 587)
+  user = smtp_cfg.get("smtp_user") or (smtp_cfg.get("smtp", {}).get("smtp_user") if isinstance(smtp_cfg.get("smtp"), dict) else None) or alert_email
+  pwd = smtp_cfg.get("smtp_pass") or (smtp_cfg.get("smtp", {}).get("smtp_pass") if isinstance(smtp_cfg.get("smtp"), dict) else None)
 
   if not pwd:
     log("⚠️ Cannot send alert email: missing SMTP password in config.")
