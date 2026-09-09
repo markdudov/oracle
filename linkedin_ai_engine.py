@@ -168,7 +168,7 @@ def call_ai_chat(
     api_key,
     messages,
     system_prompt="",
-    model="claude-sonnet-5",
+    model="gpt-5.6-sol",
     base_url="",
     temperature=0.7,
 ):
@@ -220,9 +220,10 @@ def call_ai_chat(
   url = f"{clean_base}/chat/completions"
 
   openai_model = model
-  if "openai.com" in clean_base:
-    if any(k in model.lower() for k in ["claude", "gpt-5", "5.6", "sol", "luna", "terra"]):
-      openai_model = "gpt-4o"
+  if any(k in model.lower() for k in ["chatgpt 5.6 sol", "chatgpt-5.6-sol", "5.6 sol", "5.6-sol", "sol"]):
+    openai_model = "gpt-5.6-sol"
+  elif "claude" in model.lower() and "openai.com" in clean_base:
+    openai_model = "gpt-5.6-sol"
 
   all_messages = []
   if system_prompt:
@@ -232,9 +233,16 @@ def call_ai_chat(
   payload = {
       "model": openai_model,
       "messages": all_messages,
-      "temperature": temperature,
-      "max_tokens": 1500,
   }
+
+  is_nextgen = any(k in openai_model.lower() for k in ["sol", "luna", "terra", "o1", "o3", "gpt-5"])
+  if is_nextgen:
+    payload["max_completion_tokens"] = 2500
+    # Omit temperature: gpt-5.6-sol only supports default temperature
+  else:
+    payload["max_tokens"] = 2000
+    payload["temperature"] = temperature
+
   data = json.dumps(payload).encode("utf-8")
   req = urllib.request.Request(
       url,
@@ -507,9 +515,9 @@ def generate_infographic_card(title, subtitle, steps=None, badge="AI WORKFLOW AR
     return None
 
 
-def synthesize_human_visual_prompt(post_data, design_notes, api_key, model="claude-sonnet-5", base_url=""):
+def synthesize_human_visual_prompt(post_data, design_notes, api_key, model="gpt-5.6-sol", base_url=""):
   """
-  Uses Claude Sonnet 5 as an elite Technical Art Director & Human Illustrator to craft a bespoke,
+  Uses ChatGPT 5.6 Sol as an elite Technical Art Director & Human Illustrator to craft a bespoke,
   anti-AI, 100% human-grade architectural diagram prompt for gpt-image-2.5-flare.
   """
   title = post_data.get("visual_title") or post_data.get("topic") or "Event-Driven System Architecture"
@@ -577,11 +585,11 @@ Draft the exact prompt to send to gpt-image-2.5-flare to render this architectur
     return None
 
 
-def generate_flare_architecture_diagram(post_data, openai_api_key, design_notes=None, api_key=None, model="claude-sonnet-5", base_url=""):
+def generate_flare_architecture_diagram(post_data, openai_api_key, design_notes=None, api_key=None, model="gpt-5.6-sol", base_url=""):
   """
   Generates an authentic, human-grade software architecture diagram using OpenAI gpt-image-2.5-flare.
   Styled as an authentic hand-drawn digital whiteboard sketch (Excalidraw / iPad Apple Pencil).
-  Uses Claude Sonnet 5 as an AI Art Director to continually adapt and incorporate past visual design notes.
+  Uses ChatGPT 5.6 Sol as an AI Art Director to continually adapt and incorporate past visual design notes.
   Zero neon glow, zero robotic clichés. Falls back gracefully if unavailable.
   """
   if not openai_api_key:
@@ -1287,7 +1295,7 @@ def fetch_daily_trending_signals():
   return unique_signals[:14]
 
 
-def curate_best_trending_topic(signals, api_key, model="claude-sonnet-5", base_url=""):
+def curate_best_trending_topic(signals, api_key, model="gpt-5.6-sol", base_url=""):
   """Uses AI to evaluate real-time signals and pick the #1 winning developer/automation topic."""
   if not signals:
     return None
@@ -1403,9 +1411,9 @@ def get_daily_content_pillar(weekday=None):
 
 
 def generate_linkedin_post(
-    api_key, model="claude-sonnet-5", base_url="https://api.openai.com/v1", with_visual=False, trending_topic=None, pillar=None
+    api_key, model="gpt-5.6-sol", base_url="https://api.openai.com/v1", with_visual=False, trending_topic=None, pillar=None
 ):
-  """Generates an optimized LinkedIn post powered by Claude Sonnet 5, anchored on a daily pillar and real-time trends."""
+  """Generates an optimized LinkedIn post powered by ChatGPT 5.6 Sol, anchored on a daily pillar and real-time trends."""
   memory = get_learning_memory()
   if pillar is None:
     pillar = get_daily_content_pillar()
@@ -1748,7 +1756,7 @@ def execute_publish_job():
   openai_api_key = config.get("openai_api_key")
   linkedin_token = config.get("linkedin_access_token")
   author_urn = config.get("linkedin_author_urn")
-  model = config.get("model", "claude-sonnet-5")
+  model = config.get("model", "gpt-5.6-sol")
   base_url = config.get("base_url", "")
 
   if not api_key:
@@ -1930,7 +1938,7 @@ def run_feedback_loop_pipeline():
 
   api_key = config.get("anthropic_api_key") or config.get("openai_api_key")
   linkedin_token = config.get("linkedin_access_token")
-  model = config.get("model", "claude-sonnet-5")
+  model = config.get("model", "gpt-5.6-sol")
   base_url = config.get("base_url", "")
 
   if not api_key or not linkedin_token:
@@ -2387,7 +2395,7 @@ if __name__ == "__main__":
           test_data, key,
           design_notes=mem.get("visual_design_notes"),
           api_key=reasoning_key,
-          model=cfg.get("model", "claude-sonnet-5"),
+          model=cfg.get("model", "gpt-5.6-sol"),
           base_url=cfg.get("base_url", "")
       )
       print(f"Result: {p}")
