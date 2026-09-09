@@ -135,7 +135,7 @@ def get_learning_memory():
       "visual_strategy": "A/B test: start by testing clean technical workflow cards vs pure text.",
       "visual_metrics": {"should_generate_visual": True},
       "recommended_format": "carousel",
-      "client_acquisition_notes": "Emphasize $0 added cloud costs, sub-400ms latency, and saving 15-20h/week. Always offer the full n8n JSON blueprint to qualify warm inbound leads.",
+      "client_acquisition_notes": "Focus on high-level architecture breakdowns, latency vs fidelity trade-offs, and sparking thoughtful peer debates in the comments without gimmicky freebie giveaways.",
       "upcoming_topic": None,
       "visual_design_notes": None
   }
@@ -986,14 +986,14 @@ def generate_carousel_deck(topic_data, sunburst_cover_path=None):
       d5.text((175, dy), wl, fill="#94A3B8", font=font_card_body)
       dy += 26
 
-  # Inbound Client Acquisition Card
+  # Closing Authority & Technical Discussion Card
   d5.rounded_rectangle([70, 805, 1130, 1080], radius=18, fill="#11192C", outline="#38BDF8", width=2)
   d5.text((100, 835), "AUTHOR & SYSTEMS ARCHITECT", fill="#38BDF8", font=font_tag)
-  d5.text((100, 870), "Mark Dudov  //  AI & Workflow Automations Studio", fill="#F8FAFC", font=font_card_title)
-  d5.text((100, 910), "We design and deploy zero-cost, enterprise-grade AI agents and automation systems that save companies 15-20+ hours per week.", fill="#94A3B8", font=font_card_body)
+  d5.text((100, 870), "Mark Dudov  //  AI & Systems Architecture", fill="#F8FAFC", font=font_card_title)
+  d5.text((100, 910), "Independent analysis and architectural breakdowns of emerging AI models, agentic workflows, and production systems.", fill="#94A3B8", font=font_card_body)
   d5.rounded_rectangle([100, 960, 1100, 1045], radius=10, fill="#080C16", outline="#10B981", width=1)
-  d5.text((120, 978), "INBOUND LEAD TRIGGER / BLUEPRINT ACCESS:", fill="#10B981", font=font_tag)
-  d5.text((120, 1005), "Comment 'ARCHITECTURE' or send a DM for the complete n8n JSON workflow & Postgres schema.", fill="#F8FAFC", font=font_card_body)
+  d5.text((120, 978), "JOIN THE TECHNICAL DISCUSSION:", fill="#10B981", font=font_tag)
+  d5.text((120, 1005), "Share your production benchmarks or architecture trade-offs in the comments below.", fill="#F8FAFC", font=font_card_body)
 
   # Save Multi-page PDF
   media_dir = get_media_dir()
@@ -1709,15 +1709,11 @@ CORE WRITING PRINCIPLES:
 5. ZERO Links in the Post Body:
    - LinkedIn algorithm severely penalizes reach for posts containing external URLs. Never include http/https links in the main text. Refer to tools, repos, or benchmarks by name.
 6. Hashtags: Exactly 3 to 4 hyper-relevant technical hashtags at the very bottom (e.g. #SystemDesign #SoftwareEngineering #GenerativeAI).
-7. Tone: Pragmatic, authoritative, developer-to-developer, zero corporate fluff, zero cringe.
-8. Client Acquisition & Inbound Lead Trigger (Crucial for Business Monetization):
-   - Always establish Mark Dudov as the premier AI & Automation Systems Architect for high-growth tech companies and founders.
-   - Emphasize quantifiable ROI (e.g., "$0 cloud infrastructure", "cuts 18h/week of routine developer ops", "sub-400ms latency", "zero race conditions").
-   - Frictionless Inbound Lead Trigger (Comment Magnet):
-     Conclude the post with an irresistible 2-step comment offer to attract warm inbound clients:
-     "💬 Want the complete production blueprint (n8n JSON workflow + PostgreSQL schema & queries) for this architecture? Comment 'ARCHITECTURE' or 'BLUEPRINT' below and I'll send it directly to your DMs."
-   - Subtle Commercial Pitch (P.S.):
-     "P.S. We build and deploy custom autonomous agent pipelines and workflow automations for tech companies and fast-growing founders. If your team is spending 15+ hours a week on repetitive engineering operations, DM me 'OPS' for a 15-minute architecture audit."
+8. Pure Thought Leadership & Peer Technical Debate:
+   - Establish Mark Dudov as an authoritative Senior AI Systems Architect and Tech Strategist.
+   - We are providing objective, high-value technical intelligence, architectural breakdowns, and analysis of cutting-edge AI developments.
+   - Strictly NO gimmicky giveaways or fake lead magnets (NEVER ask readers to "Comment ARCHITECTURE/BLUEPRINT for our file" or pitch generic audits).
+   - End the post with an insightful, thought-provoking engineering question that challenges peers, leads, and founders to share their stack experiences, benchmarks, or trade-offs in the comments.
 """
 
   target_visual_format = pillar.get("format", "infographic") if with_visual else "none"
