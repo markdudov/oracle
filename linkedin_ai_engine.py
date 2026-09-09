@@ -755,14 +755,22 @@ def generate_carousel_deck(topic_data, sunburst_cover_path=None):
   clean_badge = (c_data.get("badge") or topic_data.get("visual_badge") or "ARCHITECTURE BLUEPRINT").replace("⚡", "").replace("✦", "").strip().upper()
 
   # -------------------------------------------------------------
-  # SLIDE 1: PURE SUNBURST DIAGRAM (ZERO ARTIFICIAL OVERLAYS)
+  # SLIDE 1: PURE HIGH-FIDELITY COVER (ZERO ARTIFICIAL OVERLAYS)
   # -------------------------------------------------------------
   if sunburst_cover_path and os.path.exists(sunburst_cover_path):
     try:
       with Image.open(sunburst_cover_path) as s_img:
-        s1 = s_img.convert("RGB")
+        if s_img.size != (W, H):
+          from PIL import ImageOps
+          s1 = Image.new("RGB", (W, H), color="#070A12")
+          s_img_fitted = ImageOps.contain(s_img.convert("RGB"), (W, H), method=Image.Resampling.LANCZOS)
+          px = (W - s_img_fitted.width) // 2
+          py = (H - s_img_fitted.height) // 2
+          s1.paste(s_img_fitted, (px, py))
+        else:
+          s1 = s_img.convert("RGB")
     except Exception as err:
-      log(f"⚠️ Error loading Sunburst cover: {err}")
+      log(f"⚠️ Error loading cover image: {err}")
       s1, d1 = base_slide(1)
   else:
     s1, d1 = base_slide(1)
@@ -1039,10 +1047,11 @@ def upload_image_to_linkedin(image_path, access_token, author_urn):
     with open(image_path, "rb") as f:
       img_data = f.read()
 
+    content_type = "image/jpeg" if image_path.lower().endswith((".jpg", ".jpeg")) else "image/png"
     put_req = urllib.request.Request(
         upload_url,
         data=img_data,
-        headers={"Authorization": f"Bearer {access_token}", "Content-Type": "image/png"},
+        headers={"Authorization": f"Bearer {access_token}", "Content-Type": content_type},
         method="PUT"
     )
     with urllib.request.urlopen(put_req, timeout=45) as put_resp:
@@ -1106,6 +1115,123 @@ def upload_document_to_linkedin(pdf_path, access_token, author_urn):
   except Exception as e:
     log(f"⚠️ Error uploading document binary to LinkedIn: {e}")
   return None
+
+
+def extract_article_lead_image(url, timeout=4):
+  """Extracts high-resolution OpenGraph or Twitter card hero image from a source article.
+
+  Harvests official press release graphics, benchmarks, and 3D hero banners.
+  """
+  if not url or not url.startswith("http"):
+    return None
+  try:
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
+        ),
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    }
+    req = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+      html_head = resp.read(80000).decode("utf-8", errors="ignore")
+
+    patterns = [
+        (
+            r'<meta\s+(?:property|name)=[\'"](?:og:image|og:image:secure_url|twitter:image|twitter:image:src)[\'"]\s+content=[\'"]([^\'"]+)[\'"]'
+        ),
+        (
+            r'<meta\s+content=[\'"]([^\'"]+)[\'"]\s+(?:property|name)=[\'"](?:og:image|og:image:secure_url|twitter:image|twitter:image:src)[\'"]'
+        ),
+    ]
+    img_url = None
+    for p in patterns:
+      m = re.search(p, html_head, re.IGNORECASE)
+      if m:
+        candidate = html.unescape(m.group(1).strip())
+        cand_lower = candidate.lower()
+        bad_keywords = [
+            "favicon",
+            "avatar",
+            "profile",
+            "1x1",
+            "pixel",
+            "logo-small",
+            "badge",
+            "icon",
+        ]
+        if not any(k in cand_lower for k in bad_keywords) and len(candidate) > 10:
+          img_url = urllib.parse.urljoin(url, candidate)
+          break
+
+    return img_url
+  except Exception:
+    return None
+
+
+def harvest_and_optimize_image(image_url, min_width=450, min_height=300, timeout=15):
+  """Downloads a remote image asset, validates quality/resolution, normalizes color space,
+
+  and saves it to the media directory for immediate LinkedIn publication.
+  Ensures the visual output is brutal, crisp, and high production.
+  """
+  if not image_url or not image_url.startswith("http"):
+    return None
+  try:
+    import io
+    from PIL import Image
+  except ImportError:
+    log("⚠️ PIL not available for image optimization.")
+    return None
+
+  try:
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
+        )
+    }
+    req = urllib.request.Request(image_url, headers=headers)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+      img_bytes = resp.read()
+
+    if len(img_bytes) < 5000:
+      log(f"⚠️ Harvested image too small in file size ({len(img_bytes)} bytes): {image_url}")
+      return None
+
+    img = Image.open(io.BytesIO(img_bytes))
+    w, h = img.size
+
+    # Quality filter: reject tiny icons, avatars, or extreme banners
+    if w < min_width or h < min_height:
+      log(f"⚠️ Harvested image dimensions too small ({w}x{h} < {min_width}x{min_height}): {image_url}")
+      return None
+
+    aspect = w / float(h)
+    if aspect > 3.0 or aspect < 0.33:
+      log(f"⚠️ Harvested image aspect ratio abnormal ({aspect:.2f}): {image_url}")
+      return None
+
+    # Color space normalization
+    if img.mode in ("RGBA", "LA", "P"):
+      bg = Image.new("RGB", img.size, (18, 18, 18))
+      if img.mode == "P":
+        img = img.convert("RGBA")
+      alpha_channel = img.split()[-1] if img.mode in ("RGBA", "LA") else None
+      bg.paste(img, mask=alpha_channel)
+      img = bg
+    elif img.mode != "RGB":
+      img = img.convert("RGB")
+
+    media_dir = get_media_dir()
+    ts = int(time.time())
+    out_path = os.path.join(media_dir, f"harvested_{ts}.jpg")
+    img.save(out_path, format="JPEG", quality=95, optimize=True)
+    log(f"🎯 Harvested & optimized high-res visual ({w}x{h} JPEG): {out_path}")
+    return out_path
+  except Exception as e:
+    log(f"⚠️ Error harvesting/optimizing image from {image_url}: {e}")
+    return None
 
 
 def fetch_daily_trending_signals():
@@ -1174,12 +1300,15 @@ def fetch_daily_trending_signals():
     with urllib.request.urlopen(req, timeout=4) as resp:
       import xml.etree.ElementTree as ET
       root = ET.fromstring(resp.read())
-    for item in root.findall(".//item")[:3]:
+    for item in root.findall(".//item")[:2]:
+      link = item.findtext("link") or "https://openai.com/news"
+      lead_img = extract_article_lead_image(link)
       signals.append({
           "title": item.findtext("title") or "",
           "source": "OpenAI Official",
-          "url": item.findtext("link") or "https://openai.com/news",
+          "url": link,
           "score": 300,
+          "image_url": lead_img
       })
   except Exception as e:
     log(f"⚠️ Note: OpenAI News fetch error: {e}")
@@ -1190,12 +1319,15 @@ def fetch_daily_trending_signals():
     with urllib.request.urlopen(req, timeout=4) as resp:
       import xml.etree.ElementTree as ET
       root = ET.fromstring(resp.read())
-    for item in root.findall(".//item")[:3]:
+    for item in root.findall(".//item")[:2]:
+      link = item.findtext("link") or "https://blog.google/technology/ai/"
+      lead_img = extract_article_lead_image(link)
       signals.append({
           "title": item.findtext("title") or "",
           "source": "Google AI Official",
-          "url": item.findtext("link") or "https://blog.google/technology/ai/",
+          "url": link,
           "score": 280,
+          "image_url": lead_img
       })
   except Exception as e:
     log(f"⚠️ Note: Google AI Blog fetch error: {e}")
@@ -1331,6 +1463,11 @@ Format your output STRICTLY as clean JSON with these keys:
     json_match = re.search(r"\{.*\}", res, re.DOTALL)
     if json_match:
       curated = json.loads(json_match.group(0))
+      # Match with signal to retain any harvested press image_url
+      for s in signals:
+        if s.get("image_url") and (s.get("url") == curated.get("url") or s.get("title") == curated.get("title")):
+          curated["image_url"] = s["image_url"]
+          break
       log(f"🔥 Curated Winning Daily Trend: '{curated.get('title')}' ({curated.get('source')})")
       return curated
   except Exception as e:
@@ -1341,6 +1478,7 @@ Format your output STRICTLY as clean JSON with these keys:
       "title": top["title"],
       "source": top["source"],
       "url": top["url"],
+      "image_url": top.get("image_url"),
       "why_relevant": "High engagement signal from developer community",
       "core_angle": "Actionable architecture and workflow automation insights",
       "visual_theme": "Workflow Automation Engine"
@@ -1833,7 +1971,28 @@ def execute_publish_job():
 
   if should_visual and post_data.get("generate_visual"):
     image_path = None
-    if openai_api_key:
+
+    # Step 1: Priority Curated Asset on Disk (User-specified, e.g. /var/lib/linkedin_media/...)
+    if trending_topic and trending_topic.get("force_image_path"):
+      fpath = trending_topic["force_image_path"]
+      if os.path.exists(fpath):
+        image_path = fpath
+        log(f"🖼️ Using priority curated visual asset: {image_path}")
+      else:
+        log(f"⚠️ force_image_path specified but file not found on disk: {fpath}")
+
+    # Step 2: Priority Remote Asset URL (User-specified link)
+    if not image_path and trending_topic and trending_topic.get("force_image_url"):
+      log(f"🌐 Downloading priority remote visual asset: {trending_topic['force_image_url']}")
+      image_path = harvest_and_optimize_image(trending_topic["force_image_url"])
+
+    # Step 3: Harvested High-Res Editorial Asset from Source Article
+    if not image_path and trending_topic and trending_topic.get("image_url"):
+      log(f"🌐 Harvesting high-res editorial graphic from trending source: {trending_topic['image_url']}")
+      image_path = harvest_and_optimize_image(trending_topic["image_url"])
+
+    # Step 4: Generative Whiteboard (Sunburst / Flare) if no external graphic
+    if not image_path and openai_api_key:
       log("✨ Generating architecture visual via OpenAI gpt-image-2.5-sunburst / flare...")
       design_notes = memory.get("visual_design_notes")
       image_path = generate_flare_architecture_diagram(
@@ -2428,17 +2587,17 @@ if __name__ == "__main__":
     print(f"Result: {p}")
   elif cmd in ["set_flare_topic", "set_sunburst_topic"]:
     topic = {
-        "title": "OpenAI GPT Image 2.5 Sunburst & Flare vs Declarative Code (Pillow/Mermaid): Can Generative AI Finally Render Production-Grade Architecture Diagrams?",
+        "title": "OpenAI GPT Image 2.5: Flare vs Sunburst — Dual-Speed Visual Architecture for Autonomous AI Agents",
         "source": "OpenAI Official Models Benchmark & Engineering Testing",
         "url": "https://openai.com/index/gpt-image-2-5-sunburst",
-        "why_relevant": "OpenAI released GPT Image 2.5 Sunburst and Flare with unprecedented typographic fidelity, micro-layout alignment, and complex DAG reasoning, challenging deterministic code-based diagram generators.",
-        "core_angle": "Direct developer benchmark: AI image generation (Sunburst & Flare) vs deterministic declarative code (Pillow / Graphviz / Mermaid). Comparing text hallucination rates, spatial node alignment, latency (40s vs 14ms), and when generative models belong in automated CI/CD pipelines.",
-        "visual_theme": "Modern Event-Driven Microservices & AI Agent Architecture (Ingestion, gpt-5.6-sol Cognitive Core, PostgreSQL State Engine)",
+        "why_relevant": "OpenAI's latest image models present an architectural dilemma: when to prioritize raw inference speed vs visual reasoning depth in production agent workflows.",
+        "core_angle": "Direct engineering breakdown: GPT Image 2.5 Flare (sub-5s latency for real-time agent loops) vs Sunburst (40s deep reasoning for pixel-perfect typography and production blueprints). Why the future of autonomous systems is a dual-speed pipeline.",
+        "visual_theme": "OpenAI GPT Image 2.5 Flare vs Sunburst Architecture Comparison",
         "force_format": "infographic",
-        "force_flare": True
+        "force_image_path": "/var/lib/linkedin_media/gpt_image_25_flare_vs_sunburst.jpg"
     }
     set_upcoming_topic(topic)
-    print("Successfully set upcoming topic to pure Sunburst Architecture Infographic showdown!")
+    print("Successfully scheduled tomorrow's post with priority curated 3D hero graphic!")
   elif cmd == "exchange_code":
     code = sys.argv[2] if len(sys.argv) > 2 else ""
     exchange_oauth_code(code)
