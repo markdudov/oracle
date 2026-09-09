@@ -97,7 +97,7 @@ def get_learning_memory():
     SELECT json_agg(t) FROM (
         SELECT winning_hooks, low_performing_patterns, top_topics, insights, 
                optimal_posting_hour, optimal_posting_minute, timing_insights, next_scheduled_post_at,
-               visual_strategy, visual_metrics, upcoming_topic
+               visual_strategy, visual_metrics, upcoming_topic, visual_design_notes
         FROM linkedin_learning_memory
         ORDER BY id DESC
         LIMIT 1
@@ -133,7 +133,8 @@ def get_learning_memory():
       "timing_insights": "Morning professional window (09:00 - 10:00 Sofia).",
       "visual_strategy": "A/B test: start by testing clean technical workflow cards vs pure text.",
       "visual_metrics": {"should_generate_visual": True},
-      "upcoming_topic": None
+      "upcoming_topic": None,
+      "visual_design_notes": None
   }
 
 
@@ -506,11 +507,81 @@ def generate_infographic_card(title, subtitle, steps=None, badge="AI WORKFLOW AR
     return None
 
 
-def generate_flare_architecture_diagram(post_data, openai_api_key):
+def synthesize_human_visual_prompt(post_data, design_notes, api_key, model="claude-sonnet-5", base_url=""):
+  """
+  Uses Claude Sonnet 5 as an elite Technical Art Director & Human Illustrator to craft a bespoke,
+  anti-AI, 100% human-grade architectural diagram prompt for gpt-image-2.5-flare.
+  """
+  title = post_data.get("visual_title") or post_data.get("topic") or "Event-Driven System Architecture"
+  badge = post_data.get("visual_badge", "SYSTEM DESIGN")
+  subtitle = post_data.get("visual_subtitle", "From webhook ingestion to intelligent processing and database dispatch")
+  nodes = post_data.get("visual_nodes") or post_data.get("visual_steps") or []
+
+  system_prompt = """You are an elite Senior Staff Systems Architect and Technical Illustrator.
+Your job is to generate a prompt for OpenAI's 'gpt-image-2.5-flare' that will produce an authentic, hand-drawn software architecture diagram sketched on a digital whiteboard (Excalidraw / iPad Apple Pencil style).
+
+CRITICAL DIRECTIVE: THE RESULT MUST LOOK 100% HUMAN-MADE.
+It must look like a real senior software engineer sketched it during a technical architecture review.
+There must be ZERO signs of generative AI cliché.
+
+THE ANTI-AI HUMAN DESIGN CODEX:
+1. Anti-AI Negative Rules (STRICTLY PROHIBITED):
+   - NO glowing neon cyan, emerald, or magenta outlines.
+   - NO sci-fi glowing brain icons, floating holographic rings, or cyber globes.
+   - NO 3D shiny glass buttons, glossy chrome, or artificial gradient bubbles.
+   - NO generic stock clipart or cartoon characters.
+   - NO fake pseudocode gibberish.
+
+2. Human Craft & Authenticity Rules (MANDATORY):
+   - Style: Hand-drawn chalk lines on a deep matte dark whiteboard (#121212 canvas).
+   - Organic sketch imperfections: Slightly non-perfect box corners, hand-sketched arrowheads, subtle hand-drawn dashed lines for return feedback loops.
+   - Typography: Clean, neat architectural drafting handwriting (all caps for headers, clean script for notes). 100% legible.
+   - Real Software Engineering Shorthand: Use actual protocols and syntax:
+     * e.g., 'POST /webhooks/inbound', 'hmac_sha256(secret)', 'INSERT INTO ... ON CONFLICT DO UPDATE', 'pgvector cosine_sim > 0.82', 'retry: 3x exp backoff'.
+   - Color Palette: Off-white chalk lines (#E4E4E7), muted pastel accents (soft pastel teal #5EEAD4, soft pastel purple #C084FC, warm amber #FCD34D).
+
+3. Incorporate Past Learnings:
+   - Carefully review the 'PAST VISUAL DESIGN NOTES' provided by the feedback loop and apply every critique and refinement.
+
+Output ONLY the final detailed prompt for gpt-image-2.5-flare without any introduction, markdown fences, or conversational text."""
+
+  user_prompt = f"""Create the ultimate human-grade architectural whiteboard sketch prompt for this topic:
+TOPIC / TITLE: {title}
+CATEGORY: {badge}
+SUBTITLE / CORE BENEFIT: {subtitle}
+ARCHITECTURE COMPONENTS / NODES:
+{json.dumps(nodes, indent=2)}
+
+PAST VISUAL DESIGN NOTES & REINFORCEMENT LEARNING FROM DATABASE:
+{design_notes or "Hand-drawn Excalidraw sketch on #121212 canvas with real SQL/JSON syntax and dashed return feedback loops produced maximum credibility. Avoid all neon glow."}
+
+Draft the exact prompt to send to gpt-image-2.5-flare to render this architecture diagram like an authentic human sketch."""
+
+  try:
+    res = call_ai_chat(
+        api_key,
+        messages=[{"role": "user", "content": user_prompt}],
+        system_prompt=system_prompt,
+        model=model,
+        base_url=base_url,
+        temperature=0.4
+    )
+    cleaned = res.strip()
+    if cleaned.startswith("```"):
+      cleaned = re.sub(r"^```[a-zA-Z]*\n?", "", cleaned)
+      cleaned = re.sub(r"\n?```$", "", cleaned)
+    log(f"🧠 AI Art Director synthesized human visual prompt: {cleaned[:90]}...")
+    return cleaned.strip()
+  except Exception as e:
+    log(f"⚠️ Error synthesizing visual prompt with AI Art Director: {e}. Using default human whiteboard prompt.")
+    return None
+
+
+def generate_flare_architecture_diagram(post_data, openai_api_key, design_notes=None, api_key=None, model="claude-sonnet-5", base_url=""):
   """
   Generates an authentic, human-grade software architecture diagram using OpenAI gpt-image-2.5-flare.
   Styled as an authentic hand-drawn digital whiteboard sketch (Excalidraw / iPad Apple Pencil).
-  Looks 100% human-made by a Senior Staff Software Engineer during a technical architecture review.
+  Uses Claude Sonnet 5 as an AI Art Director to continually adapt and incorporate past visual design notes.
   Zero neon glow, zero robotic clichés. Falls back gracefully if unavailable.
   """
   if not openai_api_key:
@@ -540,7 +611,14 @@ def generate_flare_architecture_diagram(post_data, openai_api_key):
       "- Box 3: \"PostgreSQL & API Actions\" with neat database cylinder sketch and \"200 OK sent\""
   )
 
-  flare_prompt = f"""An authentic hand-drawn software architecture diagram sketched on a digital whiteboard (Excalidraw / iPad Apple Pencil style).
+  # 1. Synthesize human visual prompt dynamically using Claude Sonnet 5 (AI Art Director)
+  flare_prompt = None
+  if api_key:
+    flare_prompt = synthesize_human_visual_prompt(post_data, design_notes, api_key, model=model, base_url=base_url)
+
+  # 2. Fallback to deterministic human whiteboard template if AI synthesis was skipped or failed
+  if not flare_prompt:
+    flare_prompt = f"""An authentic hand-drawn software architecture diagram sketched on a digital whiteboard (Excalidraw / iPad Apple Pencil style).
 Aesthetic: Dark mode technical whiteboard (#121212 canvas).
 Hand-drawn sketch lines with subtle organic imperfections, clean architectural handwriting (neat engineer drafting lettering, 100% legible).
 
@@ -563,7 +641,7 @@ Strictly prohibited:
 No 3D renders, no shiny chrome, no generic AI glowing neon, no futuristic holograms, no artificial gradients, no robotic gloss, no stock clipart."""
 
   try:
-    log("✨ Calling OpenAI gpt-image-2.5-flare with Excalidraw Human Whiteboard prompt...")
+    log("✨ Calling OpenAI gpt-image-2.5-flare with Human Whiteboard prompt...")
     payload = {
         "model": "gpt-image-2.5-flare",
         "prompt": flare_prompt,
@@ -1760,7 +1838,10 @@ def execute_publish_job():
       image_path = None
       if openai_api_key:
         log("✨ Generating visual via OpenAI gpt-image-2.5-flare...")
-        image_path = generate_flare_architecture_diagram(post_data, openai_api_key)
+        design_notes = memory.get("visual_design_notes")
+        image_path = generate_flare_architecture_diagram(
+            post_data, openai_api_key, design_notes=design_notes, api_key=api_key, model=model, base_url=base_url
+        )
       if not image_path:
         image_path = generate_infographic_card(
             title=post_data.get("visual_title", post_data.get("topic", "AI Workflow Architecture")),
@@ -1975,6 +2056,12 @@ TASK:
    - In "top_topics", explicitly list the winning themes and sub-niches that resonated most and instruct the engine to POST MORE OF THESE in future posts!
    - In "best_performing_pillar", output the name of the content pillar that received the strongest engagement.
    - In "insights", synthesize an actionable directive detailing what winning angles to double down on.
+6. VISUAL DESIGN RETROSPECTIVE & HUMAN-LIKE ART DIRECTION LEARNINGS:
+   - Critically evaluate the visual architecture diagrams generated.
+   - In "visual_design_critique_and_notes", formulate deep, actionable design feedback for our AI Art Director to continually train itself to look 100% human-made:
+     * Enforce the Excalidraw whiteboard sketch style (matte #121212 canvas, off-white chalk lines #E4E4E7, soft pastel accents).
+     * Strictly penalize any AI tropes (neon glows, shiny plastic, robotic icons, 3D spheres).
+     * Detail exact technical syntax, real shorthand labels (e.g. 'hmac_sha256', 'pgvector cosine_distance < 0.2', 'retry: 3x exp backoff'), and dashed return loops to incorporate in future diagrams.
 
 Format the response strictly as valid JSON:
 {{
@@ -1987,7 +2074,8 @@ Format the response strictly as valid JSON:
   "optimal_posting_minute": 30,
   "timing_insights": "Detailed rationale explaining why this specific time was chosen based on the data",
   "should_generate_visual": true,
-  "visual_strategy_recommendation": "Detailed reason explaining why visuals are enabled or paused for tomorrow"
+  "visual_strategy_recommendation": "Detailed reason explaining why visuals are enabled or paused for tomorrow",
+  "visual_design_critique_and_notes": "Deep technical critique and notes to self-improve the next diagram to look 100% human-crafted"
 }}"""
 
   log(f"🧠 Synthesizing performance, timing & A/B visual strategy with {model}...")
@@ -2010,6 +2098,7 @@ Format the response strictly as valid JSON:
     tt = res.get("top_topics", "").replace("'", "''")
     ins = res.get("insights", "").replace("'", "''")
     ti = res.get("timing_insights", "").replace("'", "''")
+    v_notes = res.get("visual_design_critique_and_notes", "").replace("'", "''")
 
     opt_hour = int(res.get("optimal_posting_hour_sofia", res.get("tomorrow_posting_hour_sofia", 9)))
     opt_min = int(res.get("optimal_posting_minute", res.get("tomorrow_posting_minute", 30)))
@@ -2038,13 +2127,13 @@ Format the response strictly as valid JSON:
         INSERT INTO linkedin_learning_memory (
             category, winning_hooks, low_performing_patterns, top_topics, insights,
             optimal_posting_hour, optimal_posting_minute, timing_insights,
-            visual_strategy, visual_metrics,
+            visual_strategy, visual_metrics, visual_design_notes,
             next_scheduled_post_at, updated_at
         )
         VALUES (
             'ai_automations', '{wh}', '{lp}', '{tt}', '{ins}',
             {opt_hour}, {opt_min}, '{ti}',
-            '{v_strat}', '{v_metrics_json}'::jsonb,
+            '{v_strat}', '{v_metrics_json}'::jsonb, '{v_notes}',
             '{target_dt_utc.strftime('%Y-%m-%d %H:%M:%S%z')}',
             NOW()
         );
