@@ -1169,10 +1169,71 @@ def extract_article_lead_image(url, timeout=4):
     return None
 
 
+def apply_smart_vertical_framing(img, target_ratio=0.8):
+  """Frames wide horizontal graphics (16:9, 3:2, 2:1) into an elite 4:5 vertical portrait canvas
+
+  with a frosted ambient dark backdrop and subtle floating card shadow (Apple/Spotify studio style).
+  Preserves 100% of original fidelity without cropping or distorting the graphic.
+  """
+  try:
+    from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageOps
+  except ImportError:
+    return img
+
+  w, h = img.size
+  aspect = w / float(h)
+
+  # Only frame landscape images (ratio >= 1.15). If already square or vertical, leave untouched.
+  if aspect < 1.15:
+    return img
+
+  canvas_w = max(w, 1080)
+  canvas_h = int(canvas_w / target_ratio)
+
+  # 1. Background: scale and heavily blur original image for ambient frosted backdrop
+  bg = ImageOps.fit(img, (canvas_w, canvas_h), method=Image.Resampling.LANCZOS)
+  bg = bg.filter(ImageFilter.GaussianBlur(radius=45))
+  enhancer = ImageEnhance.Brightness(bg)
+  bg = enhancer.enhance(0.28)
+
+  # 2. Foreground image: 94% width of canvas (preserving aspect ratio)
+  fg_w = int(canvas_w * 0.94)
+  fg_h = int(h * (fg_w / float(w)))
+  if fg_h > int(canvas_h * 0.90):
+    fg_h = int(canvas_h * 0.90)
+    fg_w = int(w * (fg_h / float(h)))
+
+  fg = img.resize((fg_w, fg_h), Image.Resampling.LANCZOS)
+
+  # 3. Card mask with elegant rounded corners
+  mask = Image.new("L", (fg_w, fg_h), 0)
+  draw_mask = ImageDraw.Draw(mask)
+  draw_mask.rounded_rectangle([0, 0, fg_w, fg_h], radius=16, fill=255)
+
+  px = (canvas_w - fg_w) // 2
+  py = (canvas_h - fg_h) // 2
+
+  # 4. Soft ambient drop shadow
+  shadow = Image.new("RGBA", (canvas_w, canvas_h), (0, 0, 0, 0))
+  s_draw = ImageDraw.Draw(shadow)
+  s_draw.rounded_rectangle([px - 4, py + 4, px + fg_w + 4, py + fg_h + 12], radius=20, fill=(0, 0, 0, 160))
+  shadow = shadow.filter(ImageFilter.GaussianBlur(radius=14))
+
+  bg.paste(shadow, (0, 0), shadow)
+  bg.paste(fg, (px, py), mask)
+
+  # 5. Crisp subtle micro-border
+  b_draw = ImageDraw.Draw(bg)
+  b_draw.rounded_rectangle([px, py, px + fg_w, py + fg_h], radius=16, outline="#334155", width=1)
+
+  log(f"📐 Converted horizontal {w}x{h} ({aspect:.2f}:1) image to 4:5 vertical portrait ({canvas_w}x{canvas_h}) with Apple-style frosted backdrop.")
+  return bg
+
+
 def harvest_and_optimize_image(image_url, min_width=450, min_height=300, timeout=15):
   """Downloads a remote image asset, validates quality/resolution, normalizes color space,
 
-  and saves it to the media directory for immediate LinkedIn publication.
+  applies smart 4:5 vertical framing if landscape, and saves to media directory.
   Ensures the visual output is brutal, crisp, and high production.
   """
   if not image_url or not image_url.startswith("http"):
@@ -1223,11 +1284,15 @@ def harvest_and_optimize_image(image_url, min_width=450, min_height=300, timeout
     elif img.mode != "RGB":
       img = img.convert("RGB")
 
+    # Smart Vertical Matte Framing for wide landscape images
+    img = apply_smart_vertical_framing(img, target_ratio=0.8)
+    final_w, final_h = img.size
+
     media_dir = get_media_dir()
     ts = int(time.time())
     out_path = os.path.join(media_dir, f"harvested_{ts}.jpg")
     img.save(out_path, format="JPEG", quality=95, optimize=True)
-    log(f"🎯 Harvested & optimized high-res visual ({w}x{h} JPEG): {out_path}")
+    log(f"🎯 Harvested & optimized high-res visual ({final_w}x{final_h} JPEG): {out_path}")
     return out_path
   except Exception as e:
     log(f"⚠️ Error harvesting/optimizing image from {image_url}: {e}")
@@ -1414,7 +1479,73 @@ def fetch_daily_trending_signals():
       seen.add(norm_title)
       unique_signals.append(s)
 
-  log(f"📡 Multi-Source Trend Scanner captured {len(unique_signals)} niche signals across OpenAI, Google, OpenRouter, HN, GitHub, Reddit & HuggingFace.")
+  # 9. Cross-Platform Viral Multiplier (Cluster & Boost Multi-Source Mega-Trends)
+  stopwords = {
+      "the", "a", "an", "and", "or", "in", "on", "of", "for", "with", "to", "at",
+      "by", "from", "is", "are", "was", "were", "new", "how", "why", "what",
+      "show", "hn", "ask", "paper", "model", "models", "using", "build",
+      "building", "release", "releases", "released", "announce", "announces", "announced",
+      "discussion", "update", "updates", "version", "github", "reddit", "testing"
+  }
+
+  for s in unique_signals:
+    words = re.findall(r"[a-zA-Z0-9_\.\-]+", s["title"].lower())
+    tokens = set()
+    for w in words:
+      w_clean = w.strip(".-_")
+      if len(w_clean) >= 3 and w_clean not in stopwords and not w_clean.isdigit():
+        tokens.add(w_clean)
+    s["_tokens"] = tokens
+    s["sources_reporting"] = {s["source"]}
+
+  for i in range(len(unique_signals)):
+    for j in range(i + 1, len(unique_signals)):
+      s_i = unique_signals[i]
+      s_j = unique_signals[j]
+      if s_i["source"] != s_j["source"]:
+        overlap = s_i["_tokens"] & s_j["_tokens"]
+        union = s_i["_tokens"] | s_j["_tokens"]
+        jaccard = len(overlap) / len(union) if union else 0
+        strong_entity = any(len(t) >= 5 for t in overlap)
+
+        # Check canonical URL matching or significant token overlap
+        url_match = False
+        if s_i.get("url") and s_j.get("url") and s_i["url"] == s_j["url"]:
+          url_match = True
+
+        if url_match or len(overlap) >= 2 or (strong_entity and len(overlap) >= 1 and jaccard >= 0.18):
+          s_i["sources_reporting"].add(s_j["source"])
+          s_j["sources_reporting"].add(s_i["source"])
+          # Inherit lead image if one has it and other doesn't
+          if not s_i.get("image_url") and s_j.get("image_url"):
+            s_i["image_url"] = s_j["image_url"]
+          elif not s_j.get("image_url") and s_i.get("image_url"):
+            s_j["image_url"] = s_i["image_url"]
+
+  megatrends_found = 0
+  for s in unique_signals:
+    num_sources = len(s["sources_reporting"])
+    s["cross_sources"] = sorted(list(s["sources_reporting"]))
+    if num_sources >= 3:
+      s["score"] = int(s["score"] * 3.2)
+      s["is_megatrend"] = True
+      megatrends_found += 1
+      log(f"🔥 Tri-Source Mega-Trend detected: '{s['title'][:55]}...' across {s['cross_sources']} (Score boosted to {s['score']})")
+    elif num_sources == 2:
+      s["score"] = int(s["score"] * 2.5)
+      s["is_megatrend"] = True
+      megatrends_found += 1
+      log(f"⚡ Cross-Platform Trend detected: '{s['title'][:55]}...' across {s['cross_sources']} (Score boosted to {s['score']})")
+    else:
+      s["is_megatrend"] = False
+
+    s.pop("_tokens", None)
+    s.pop("sources_reporting", None)
+
+  # Re-sort signals by boosted scores
+  unique_signals.sort(key=lambda x: x.get("score", 0), reverse=True)
+
+  log(f"📡 Multi-Source Trend Scanner captured {len(unique_signals)} niche signals (Boosted {megatrends_found} Cross-Platform Mega-Trends).")
   return unique_signals[:14]
 
 
@@ -1424,13 +1555,17 @@ def curate_best_trending_topic(signals, api_key, model="gpt-5.6-sol", base_url="
     return None
 
   signals_text = "\n".join([
-      f"{idx+1}. [{s['source']}] (Score: {s.get('score', 0)}) {s['title']} | URL: {s['url']}"
+      (
+          f"{idx+1}. 🔥 [MEGATREND: Confirmed across {', '.join(s.get('cross_sources', []))}] (Score: {s.get('score', 0)}) {s['title']} | URL: {s['url']}"
+          if s.get("is_megatrend")
+          else f"{idx+1}. [{s['source']}] (Score: {s.get('score', 0)}) {s['title']} | URL: {s['url']}"
+      )
       for idx, s in enumerate(signals)
   ])
 
   prompt = f"""You are an elite Tech Curator, AI Researcher, and Senior Systems Architect.
 
-Below are 10 real-time tech/AI signals detected in the last 24 hours across developer channels:
+Below are top real-time tech/AI signals detected in the last 24 hours across developer channels:
 {signals_text}
 
 TASK:
@@ -1438,8 +1573,9 @@ TASK:
    - Autonomous AI Agents & Real-World Workflows (n8n, Python, terminal agents, local models)
    - Breakthrough LLM features, latency/cost reductions, or coding agent updates
    - Software Architecture & developer productivity
-2. Select the single #1 topic that has the highest potential for thought leadership, heated debate, and actionable insight for founders and engineers on LinkedIn.
-3. Identify the core controversy, unexpected insight, or architecture trade-off.
+2. GIGANTIC PRIORITY: If any signal is marked with 🔥 [MEGATREND], it is independently trending across multiple major platforms (e.g. Hacker News + Techmeme + Reddit). Strongly prioritize selecting it unless it is completely non-technical.
+3. Select the single #1 topic that has the highest potential for thought leadership, heated debate, and actionable insight for founders and engineers on LinkedIn.
+4. Identify the core controversy, unexpected insight, or architecture trade-off.
 
 Format your output STRICTLY as clean JSON with these keys:
 {{
@@ -1463,10 +1599,14 @@ Format your output STRICTLY as clean JSON with these keys:
     json_match = re.search(r"\{.*\}", res, re.DOTALL)
     if json_match:
       curated = json.loads(json_match.group(0))
-      # Match with signal to retain any harvested press image_url
+      # Match with signal to retain any harvested press image_url and megatrend metadata
       for s in signals:
-        if s.get("image_url") and (s.get("url") == curated.get("url") or s.get("title") == curated.get("title")):
-          curated["image_url"] = s["image_url"]
+        if s.get("url") == curated.get("url") or s.get("title") == curated.get("title"):
+          if s.get("image_url"):
+            curated["image_url"] = s["image_url"]
+          if s.get("is_megatrend"):
+            curated["is_megatrend"] = True
+            curated["cross_sources"] = s.get("cross_sources")
           break
       log(f"🔥 Curated Winning Daily Trend: '{curated.get('title')}' ({curated.get('source')})")
       return curated
