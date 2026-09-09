@@ -10,6 +10,7 @@ Autonomous LinkedIn AI Content & Dynamic Time Scheduling Engine (Claude Sonnet 5
 - Runs an AI Feedback Loop to evaluate performance and continuously update strategic and timing memory.
 """
 
+import base64
 import datetime
 import html
 import json
@@ -96,7 +97,7 @@ def get_learning_memory():
     SELECT json_agg(t) FROM (
         SELECT winning_hooks, low_performing_patterns, top_topics, insights, 
                optimal_posting_hour, optimal_posting_minute, timing_insights, next_scheduled_post_at,
-               visual_strategy, visual_metrics
+               visual_strategy, visual_metrics, upcoming_topic
         FROM linkedin_learning_memory
         ORDER BY id DESC
         LIMIT 1
@@ -131,8 +132,35 @@ def get_learning_memory():
       "optimal_posting_minute": 30,
       "timing_insights": "Morning professional window (09:00 - 10:00 Sofia).",
       "visual_strategy": "A/B test: start by testing clean technical workflow cards vs pure text.",
-      "visual_metrics": {"should_generate_visual": True}
+      "visual_metrics": {"should_generate_visual": True},
+      "upcoming_topic": None
   }
+
+
+def set_upcoming_topic(topic_dict):
+  """Sets a priority scheduled topic for the next post."""
+  data = json.dumps(topic_dict).replace("'", "''")
+  sql = f"""
+    UPDATE linkedin_learning_memory 
+    SET upcoming_topic = '{data}'::jsonb 
+    WHERE id = (SELECT id FROM linkedin_learning_memory ORDER BY id DESC LIMIT 1);
+    """
+  run_psql(sql)
+  log(f"📌 Prioritized upcoming topic successfully scheduled in database: {topic_dict.get('title', '')[:60]}...")
+
+
+def clear_upcoming_topic():
+  """Clears the upcoming topic after it has been consumed."""
+  sql = """
+    UPDATE linkedin_learning_memory 
+    SET upcoming_topic = NULL 
+    WHERE id = (SELECT id FROM linkedin_learning_memory ORDER BY id DESC LIMIT 1);
+    """
+  try:
+    run_psql(sql)
+  except Exception as e:
+    log(f"⚠️ Note: Error clearing upcoming topic: {e}")
+
 
 
 def call_ai_chat(
@@ -475,6 +503,104 @@ def generate_infographic_card(title, subtitle, steps=None, badge="AI WORKFLOW AR
     return out_path
   except Exception as e:
     log(f"⚠️ Failed to save image to {out_path}: {e}")
+    return None
+
+
+def generate_flare_architecture_diagram(post_data, openai_api_key):
+  """
+  Generates an ultra-crisp, developer-grade software architecture diagram using OpenAI gpt-image-2.5-flare.
+  Falls back gracefully if unavailable.
+  """
+  if not openai_api_key:
+    return None
+
+  title = post_data.get("visual_title") or post_data.get("topic") or "AI System Architecture"
+  badge = post_data.get("visual_badge", "ARCHITECTURE BLUEPRINT")
+  subtitle = post_data.get("visual_subtitle", "Event-driven autonomous workflow with zero-latency telemetry")
+  nodes = post_data.get("visual_nodes") or post_data.get("visual_steps") or []
+
+  node_descriptions = []
+  if nodes and isinstance(nodes, list):
+    for idx, node in enumerate(nodes[:3]):
+      if isinstance(node, dict):
+        b = node.get("badge", f"0{idx+1} / STEP")
+        t = node.get("title", "")
+        c = node.get("code", "")
+        node_descriptions.append(f"{idx+1}. [{b}] '{t}': {c}")
+      elif isinstance(node, str):
+        node_descriptions.append(f"{idx+1}. {node}")
+
+  nodes_str = "\n".join(node_descriptions) if node_descriptions else (
+      "1. [01 / INGESTION] 'Webhook Inbound Stream': Ingest & validate HMAC signature | 200 OK\n"
+      "2. [02 / COGNITION] 'Contextual Reasoning Core': Multi-agent dispatch & schema validation\n"
+      "3. [03 / EXECUTION] 'Database Upsert & Automated Actions': PostgreSQL persistence & asynchronous queue"
+  )
+
+  flare_prompt = f"""A clean, sleek, high-definition software architecture diagram and developer infographic on a deep obsidian black background (#070A12).
+Dark mode aesthetic with subtle dark slate (#151F33) grid dots.
+Main window card container (#0D1322) with a razor-sharp border (#1E293B) and macOS traffic light control dots (red, amber, green) at top left.
+Header badge: "[ {badge} ]" in glowing neon emerald (#10B981) typography.
+Main title: "{title}" in bold, crisp white modern sans-serif typography.
+Subtitle: "{subtitle}" in clear slate gray (#94A3B8).
+
+Central Architecture Flow (3 distinct connected cards with glowing neon cyan #38BDF8 and emerald #10B981 directional vectors):
+{nodes_str}
+
+Bottom telemetry bar with key metrics:
+- Latency: < 350ms
+- Reliability: 99.9%
+- State: Autonomous Execution
+
+Style specifications:
+Ultra-sharp 2D vector diagrams, crisp legible labels, no blurry textures, no distorted text, no cartoon characters, no realistic human faces, pure developer-grade systems engineering blueprint."""
+
+  try:
+    log("✨ Calling OpenAI gpt-image-2.5-flare to generate architecture diagram...")
+    payload = {
+        "model": "gpt-image-2.5-flare",
+        "prompt": flare_prompt,
+        "n": 1,
+        "size": "1024x1024"
+    }
+    data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        "https://api.openai.com/v1/images/generations",
+        data=data,
+        headers={
+            "Authorization": f"Bearer {openai_api_key}",
+            "Content-Type": "application/json"
+        }
+    )
+    with urllib.request.urlopen(req, timeout=45) as resp:
+      res = json.loads(resp.read().decode("utf-8"))
+      data_list = res.get("data", [])
+      if not data_list:
+        log("⚠️ OpenAI Flare returned empty data array.")
+        return None
+
+      b64_img = data_list[0].get("b64_json")
+      if not b64_img:
+        img_url = data_list[0].get("url")
+        if img_url:
+          img_req = urllib.request.Request(img_url, headers={"User-Agent": "AIEngine/1.0"})
+          with urllib.request.urlopen(img_req, timeout=20) as img_resp:
+            img_bytes = img_resp.read()
+        else:
+          log("⚠️ Neither b64_json nor url found in Flare response.")
+          return None
+      else:
+        img_bytes = base64.b64decode(b64_img)
+
+      media_dir = get_media_dir()
+      ts = int(time.time())
+      out_path = os.path.join(media_dir, f"flare_{ts}.png")
+      with open(out_path, "wb") as f_out:
+        f_out.write(img_bytes)
+
+      log(f"✅ GPT Image 2.5 Flare architecture diagram generated successfully: {out_path} ({len(img_bytes)} bytes)")
+      return out_path
+  except Exception as e:
+    log(f"⚠️ Error generating Flare diagram: {e}. Gracefully falling back to Pillow infographic...")
     return None
 
 
@@ -1198,17 +1324,29 @@ def generate_linkedin_post(
   if pillar is None:
     pillar = get_daily_content_pillar()
 
-  system_prompt = """You are an elite, top-tier LinkedIn Thought Leader, Tech Founder, and Senior AI Engineer specialized in Autonomous AI Agents, Workflow Automations (n8n, Python), and modern LLMs.
+  system_prompt = """You are an elite, top-tier LinkedIn Thought Leader, Tech Founder, and Senior AI Systems Architect specialized in Autonomous AI Agents, Workflow Automations (n8n, Python), and modern LLMs.
 
-Your goal is to write a world-class, authentic, viral LinkedIn post that sparks intense professional discussion.
+Your goal is to write a world-class, authentic, viral LinkedIn post that sparks intense professional debate and high engagement.
 
 CORE WRITING PRINCIPLES:
-1. Hook (First 2 Lines): Compelling, punchy, scroll-stopping. ZERO greetings, ZERO pleasantries. Never say "Hey network" or "I'm excited to share". Jump straight into the meat.
-2. Structure & Whitespace: Use short 1-2 sentence paragraphs with empty blank lines in between. Make it effortlessly skimmable on mobile.
-3. Substantive Value: Break down an actionable insight, an unexpected architecture pattern, or debunk an overhyped myth.
-4. Engaging CTA (End): End with a thought-provoking, non-cliché question that compels founders and engineers to comment.
-5. Hashtags: Exactly 3 relevant hashtags at the bottom.
-6. Tone: Pragmatic, authoritative yet conversational, zero corporate jargon, zero cringe."""
+1. Hook (First 2 Lines Before the "...see more" fold):
+   - Compelling, counter-intuitive, or provocative statement that immediately stops the scroll.
+   - Contrast expectations vs reality, or present a surprising engineering metric/paradigm shift.
+   - ZERO pleasantries, ZERO greetings ("Hey network", "Happy Thursday", "Excited to announce").
+2. Structure & Whitespace:
+   - Use ultra-clean, 1-2 sentence paragraphs with empty blank lines in between.
+   - Format lists with clean arrows (→) or bullets (•) and bold header keywords.
+   - Make it effortlessly skimmable and engaging on mobile devices.
+3. Substantive Technical Value:
+   - Specificity over buzzwords: Mention actual architecture protocols (Webhooks, HMAC, Redis queues, pgvector, pydantic, REST endpoints).
+   - Break down the underlying trade-offs (Latency vs Cost, Deterministic code vs Probabilistic agents, Cloud APIs vs Local execution).
+4. High-Converting Call to Action (CTA at the end):
+   - End with a targeted, opinionated engineering discussion question that prompts developers and founders to share their stack or take a stand in the comments.
+   - Avoid passive questions like "What do you think?". Instead ask: "Engineers: Do you prefer X or Y in production?" or "How are you handling this in your stack?"
+5. ZERO Links in the Post Body:
+   - LinkedIn algorithm severely penalizes reach for posts containing external URLs. Never include http/https links in the main text. Refer to tools, repos, or benchmarks by name.
+6. Hashtags: Exactly 3 to 4 hyper-relevant technical hashtags at the very bottom (e.g. #SystemDesign #SoftwareEngineering #GenerativeAI).
+7. Tone: Pragmatic, authoritative, developer-to-developer, zero corporate fluff, zero cringe."""
 
   target_visual_format = pillar.get("format", "infographic") if with_visual else "none"
 
@@ -1521,6 +1659,7 @@ def execute_publish_job():
   """Generates, publishes, and logs a post anchored on daily live tech trends with adaptive A/B format selection."""
   config = load_config()
   api_key = config.get("anthropic_api_key") or config.get("openai_api_key")
+  openai_api_key = config.get("openai_api_key")
   linkedin_token = config.get("linkedin_access_token")
   author_urn = config.get("linkedin_author_urn")
   model = config.get("model", "claude-sonnet-5")
@@ -1540,17 +1679,30 @@ def execute_publish_job():
     )
     return False
 
-  # 1. Fetch & Curate Daily Trending Topic across Developer Channels
+  # 1. Fetch & Curate Daily Trending Topic (Check prioritized upcoming topic first)
+  memory = get_learning_memory()
+  upcoming = memory.get("upcoming_topic")
   trending_topic = None
-  try:
-    signals = fetch_daily_trending_signals()
-    if signals:
-      trending_topic = curate_best_trending_topic(signals, api_key, model=model, base_url=base_url)
-  except Exception as e:
-    log(f"⚠️ Note: Trend scanner exception (falling back to evergreen database): {e}")
+
+  if upcoming:
+    if isinstance(upcoming, str):
+      try:
+        trending_topic = json.loads(upcoming)
+      except Exception:
+        trending_topic = {"title": upcoming}
+    elif isinstance(upcoming, dict):
+      trending_topic = upcoming
+    log(f"🎯 Prioritized upcoming topic detected: '{trending_topic.get('title')}'")
+    clear_upcoming_topic()
+  else:
+    try:
+      signals = fetch_daily_trending_signals()
+      if signals:
+        trending_topic = curate_best_trending_topic(signals, api_key, model=model, base_url=base_url)
+    except Exception as e:
+      log(f"⚠️ Note: Trend scanner exception (falling back to evergreen database): {e}")
 
   # 2. Check visual strategy recommendation from AI memory
-  memory = get_learning_memory()
   v_metrics = memory.get("visual_metrics") or {}
   if isinstance(v_metrics, str):
     try:
@@ -1563,6 +1715,11 @@ def execute_publish_job():
   sofia_tz = zoneinfo.ZoneInfo("Europe/Sofia")
   weekday = datetime.datetime.now(sofia_tz).weekday()
   pillar = get_daily_content_pillar(weekday)
+
+  # Check format overrides from trending_topic
+  if trending_topic and trending_topic.get("force_format"):
+    pillar["format"] = trending_topic["force_format"]
+
   log(f"📅 Strategic Content Pillar: {pillar['day_name']} — '{pillar['pillar_name']}' (Target Format: {pillar['format'].upper()})")
 
   post_data = generate_linkedin_post(
@@ -1575,9 +1732,11 @@ def execute_publish_job():
   media_title = post_data.get("visual_title") or post_data.get("topic") or "Technical Architecture Guide"
 
   target_format = pillar.get("format", "infographic") if should_visual else "text_only"
+  if trending_topic and trending_topic.get("force_flare"):
+    target_format = "infographic"
 
   if should_visual and post_data.get("generate_visual"):
-    if target_format == "carousel":
+    if target_format == "carousel" and post_data.get("visual_format") != "infographic":
       log("📑 Target format is CAROUSEL. Generating 5-slide PDF deck...")
       pdf_path = generate_carousel_deck(post_data)
       if pdf_path:
@@ -1590,13 +1749,18 @@ def execute_publish_job():
 
     if not media_urn:
       log("🎨 Generating single developer-grade architecture diagram...")
-      image_path = generate_infographic_card(
-          title=post_data.get("visual_title", post_data.get("topic", "AI Workflow Architecture")),
-          subtitle=post_data.get("visual_subtitle", "Zero-cost, event-driven infrastructure eliminating 80% of operational tasks"),
-          steps=post_data.get("visual_nodes", post_data.get("visual_steps", [])),
-          badge=post_data.get("visual_badge", pillar.get("badge", "ARCHITECTURE BLUEPRINT")),
-          stats=post_data.get("visual_stats", None)
-      )
+      image_path = None
+      if openai_api_key:
+        log("✨ Generating visual via OpenAI gpt-image-2.5-flare...")
+        image_path = generate_flare_architecture_diagram(post_data, openai_api_key)
+      if not image_path:
+        image_path = generate_infographic_card(
+            title=post_data.get("visual_title", post_data.get("topic", "AI Workflow Architecture")),
+            subtitle=post_data.get("visual_subtitle", "Zero-cost, event-driven infrastructure eliminating 80% of operational tasks"),
+            steps=post_data.get("visual_nodes", post_data.get("visual_steps", [])),
+            badge=post_data.get("visual_badge", pillar.get("badge", "ARCHITECTURE BLUEPRINT")),
+            stats=post_data.get("visual_stats", None)
+        )
       if image_path:
         media_urn = upload_image_to_linkedin(image_path, linkedin_token, author_urn)
         if media_urn:
@@ -2104,11 +2268,42 @@ if __name__ == "__main__":
     run_feedback_loop_pipeline()
   elif cmd == "check_expiry":
     check_token_expiry_and_alert()
+  elif cmd == "test_flare":
+    cfg = load_config()
+    key = cfg.get("openai_api_key")
+    if not key:
+      log("❌ Missing openai_api_key in config.")
+    else:
+      test_data = {
+          "visual_title": "AI Agent Swarm & Event Architecture",
+          "visual_badge": "GPT IMAGE 2.5 FLARE",
+          "visual_subtitle": "Autonomous n8n workflow with zero-cost event orchestration",
+          "visual_nodes": [
+              {"badge": "01 / INGESTION", "title": "Webhook Inbound Stream", "code": "trigger: webhook.inbound() | validate_signature(hmac)"},
+              {"badge": "02 / COGNITION", "title": "Contextual Agent Core", "code": "agent: parse_context() -> dynamic_reasoning(sonnet5)"},
+              {"badge": "03 / DISPATCH", "title": "PostgreSQL & Task Queue", "code": "postgres.upsert() -> dispatch_task()"}
+          ]
+      }
+      p = generate_flare_architecture_diagram(test_data, key)
+      print(f"Result: {p}")
+  elif cmd == "set_flare_topic":
+    topic = {
+        "title": "OpenAI GPT Image 2.5 Flare vs Code-Based Rendering (Pillow/Graphviz): Can Generative AI Finally Render Architecture Diagrams Without Hallucinations?",
+        "source": "OpenAI Official Release & Developer Benchmark",
+        "url": "https://openai.com/index/gpt-image-2-5-flare",
+        "why_relevant": "OpenAI released GPT Image 2.5 Flare with 50% faster latency, crisp vector rendering, and readable typography, prompting engineering teams to reconsider how system design diagrams are generated.",
+        "core_angle": "Direct developer benchmark: AI image generation (Flare) vs deterministic declarative code (Pillow / Graphviz / Mermaid). Testing text fidelity, layout alignment, latency (7s vs 14ms), and when each should be used in production workflows.",
+        "visual_theme": "Event-Driven AI Agent Swarm Architecture (Ingestion, Contextual Reasoning, Automated Execution)",
+        "force_format": "infographic",
+        "force_flare": True
+    }
+    set_upcoming_topic(topic)
+    print("Successfully set tomorrow's topic to GPT Image 2.5 Flare showdown!")
   elif cmd == "exchange_code":
     code = sys.argv[2] if len(sys.argv) > 2 else ""
     exchange_oauth_code(code)
   else:
     print(
         "Usage: python3 linkedin_ai_engine.py"
-        " [publish|check_and_publish|feedback|check_expiry|exchange_code <code>]"
+        " [publish|check_and_publish|feedback|check_expiry|exchange_code <code>|test_flare|set_flare_topic]"
     )
