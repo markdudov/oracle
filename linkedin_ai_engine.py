@@ -2026,158 +2026,173 @@ def fetch_linkedin_social_actions(post_urn, access_token):
 def execute_publish_job():
   """Generates, publishes, and logs a post anchored on daily live tech trends with adaptive A/B format selection."""
   config = load_config()
-  api_key = config.get("anthropic_api_key") or config.get("openai_api_key")
-  openai_api_key = config.get("openai_api_key")
-  linkedin_token = config.get("linkedin_access_token")
-  author_urn = config.get("linkedin_author_urn")
-  model = config.get("model", "gpt-5.6-sol")
-  base_url = config.get("base_url", "")
-
-  if not api_key:
-    log(
-        "❌ Missing API key. Please configure 'anthropic_api_key' or"
-        f" 'openai_api_key' in {CONFIG_FILE}."
-    )
-    return False
-
-  if not linkedin_token:
-    log(
-        "❌ Missing LinkedIn Access Token. Please configure"
-        f" 'linkedin_access_token' in {CONFIG_FILE}."
-    )
-    return False
-
-  # 1. Fetch & Curate Daily Trending Topic (Check prioritized upcoming topic first)
-  memory = get_learning_memory()
-  upcoming = memory.get("upcoming_topic")
   trending_topic = None
+  try:
+    api_key = config.get("anthropic_api_key") or config.get("openai_api_key")
+    openai_api_key = config.get("openai_api_key")
+    linkedin_token = config.get("linkedin_access_token")
+    author_urn = config.get("linkedin_author_urn")
+    model = config.get("model", "gpt-5.6-sol")
+    base_url = config.get("base_url", "")
 
-  if upcoming:
-    if isinstance(upcoming, str):
-      try:
-        trending_topic = json.loads(upcoming)
-      except Exception:
-        trending_topic = {"title": upcoming}
-    elif isinstance(upcoming, dict):
-      trending_topic = upcoming
-    log(f"🎯 Prioritized upcoming topic detected: '{trending_topic.get('title')}'")
-    clear_upcoming_topic()
-  else:
-    try:
-      signals = fetch_daily_trending_signals()
-      if signals:
-        trending_topic = curate_best_trending_topic(signals, api_key, model=model, base_url=base_url)
-    except Exception as e:
-      log(f"⚠️ Note: Trend scanner exception (falling back to evergreen database): {e}")
-
-  # 2. Check visual strategy recommendation from AI memory
-  v_metrics = memory.get("visual_metrics") or {}
-  if isinstance(v_metrics, str):
-    try:
-      v_metrics = json.loads(v_metrics)
-    except Exception:
-      v_metrics = {}
-  should_visual = v_metrics.get("should_generate_visual", True)
-
-  # 3. Determine Today's Strategic Content Pillar (Mon-Fri)
-  sofia_tz = zoneinfo.ZoneInfo("Europe/Sofia")
-  weekday = datetime.datetime.now(sofia_tz).weekday()
-  pillar = get_daily_content_pillar(weekday)
-
-  # Check format overrides from trending_topic
-  if trending_topic and trending_topic.get("force_format"):
-    pillar["format"] = trending_topic["force_format"]
-
-  log(f"📅 Strategic Content Pillar: {pillar['day_name']} — '{pillar['pillar_name']}' (Target Format: {pillar['format'].upper()})")
-
-  post_data = generate_linkedin_post(
-      api_key, model=model, base_url=base_url, with_visual=should_visual, trending_topic=trending_topic, pillar=pillar
-  )
-
-  media_urn = None
-  media_path = None
-  post_format = "text_only"
-  media_title = post_data.get("visual_title") or post_data.get("topic") or "Technical Architecture Guide"
-
-  target_format = pillar.get("format", "carousel") if should_visual else "text_only"
-  if trending_topic and trending_topic.get("force_format"):
-    target_format = trending_topic["force_format"]
-  elif memory.get("recommended_format"):
-    target_format = memory.get("recommended_format")
-
-  if should_visual and post_data.get("generate_visual"):
-    image_path = None
-
-    # Step 1: Priority Curated Asset on Disk (User-specified, e.g. /var/lib/linkedin_media/...)
-    if trending_topic and trending_topic.get("force_image_path"):
-      fpath = trending_topic["force_image_path"]
-      if os.path.exists(fpath):
-        image_path = fpath
-        log(f"🖼️ Using priority curated visual asset: {image_path}")
-      else:
-        log(f"⚠️ force_image_path specified but file not found on disk: {fpath}")
-
-    # Step 2: Priority Remote Asset URL (User-specified link)
-    if not image_path and trending_topic and trending_topic.get("force_image_url"):
-      log(f"🌐 Downloading priority remote visual asset: {trending_topic['force_image_url']}")
-      image_path = harvest_and_optimize_image(trending_topic["force_image_url"])
-
-    # Step 3: Harvested High-Res Editorial Asset from Source Article
-    if not image_path and trending_topic and trending_topic.get("image_url"):
-      log(f"🌐 Harvesting high-res editorial graphic from trending source: {trending_topic['image_url']}")
-      image_path = harvest_and_optimize_image(trending_topic["image_url"])
-
-    # Step 4: Generative Whiteboard (Sunburst / Flare) if no external graphic
-    if not image_path and openai_api_key:
-      log("✨ Generating architecture visual via OpenAI gpt-image-2.5-sunburst / flare...")
-      design_notes = memory.get("visual_design_notes")
-      image_path = generate_flare_architecture_diagram(
-          post_data, openai_api_key, design_notes=design_notes, api_key=api_key, model=model, base_url=base_url
+    if not api_key:
+      msg = (
+          "Missing API key. Please configure 'anthropic_api_key' or"
+          f" 'openai_api_key' in {CONFIG_FILE}."
       )
+      log(f"❌ {msg}")
+      send_publishing_failure_alert_email(msg, topic="Configuration Error")
+      return False
 
-    if target_format == "carousel":
-      log("📑 Target format is CAROUSEL. Generating 5-slide Hybrid PDF deck with Sunburst cover...")
-      pdf_path = generate_carousel_deck(post_data, sunburst_cover_path=image_path)
-      if pdf_path:
-        media_urn = upload_document_to_linkedin(pdf_path, linkedin_token, author_urn)
-        if media_urn:
-          post_format = "carousel"
-          media_path = pdf_path
+    if not linkedin_token:
+      msg = (
+          f"Missing LinkedIn Access Token. Please configure"
+          f" 'linkedin_access_token' in {CONFIG_FILE}."
+      )
+      log(f"❌ {msg}")
+      send_publishing_failure_alert_email(msg, topic="Authentication Error")
+      return False
+
+    # 1. Fetch & Curate Daily Trending Topic (Check prioritized upcoming topic first)
+    memory = get_learning_memory()
+    upcoming = memory.get("upcoming_topic")
+
+    if upcoming:
+      if isinstance(upcoming, str):
+        try:
+          trending_topic = json.loads(upcoming)
+        except Exception:
+          trending_topic = {"title": upcoming}
+      elif isinstance(upcoming, dict):
+        trending_topic = upcoming
+      log(f"🎯 Prioritized upcoming topic detected: '{trending_topic.get('title')}'")
+      clear_upcoming_topic()
+    else:
+      try:
+        signals = fetch_daily_trending_signals()
+        if signals:
+          trending_topic = curate_best_trending_topic(signals, api_key, model=model, base_url=base_url)
+      except Exception as e:
+        log(f"⚠️ Note: Trend scanner exception (falling back to evergreen database): {e}")
+
+    # 2. Check visual strategy recommendation from AI memory
+    v_metrics = memory.get("visual_metrics") or {}
+    if isinstance(v_metrics, str):
+      try:
+        v_metrics = json.loads(v_metrics)
+      except Exception:
+        v_metrics = {}
+    should_visual = v_metrics.get("should_generate_visual", True)
+
+    # 3. Determine Today's Strategic Content Pillar (Mon-Fri)
+    sofia_tz = zoneinfo.ZoneInfo("Europe/Sofia")
+    weekday = datetime.datetime.now(sofia_tz).weekday()
+    pillar = get_daily_content_pillar(weekday)
+
+    # Check format overrides from trending_topic
+    if trending_topic and trending_topic.get("force_format"):
+      pillar["format"] = trending_topic["force_format"]
+
+    log(f"📅 Strategic Content Pillar: {pillar['day_name']} — '{pillar['pillar_name']}' (Target Format: {pillar['format'].upper()})")
+
+    post_data = generate_linkedin_post(
+        api_key, model=model, base_url=base_url, with_visual=should_visual, trending_topic=trending_topic, pillar=pillar
+    )
+
+    media_urn = None
+    media_path = None
+    post_format = "text_only"
+    media_title = post_data.get("visual_title") or post_data.get("topic") or "Technical Architecture Guide"
+
+    target_format = pillar.get("format", "carousel") if should_visual else "text_only"
+    if trending_topic and trending_topic.get("force_format"):
+      target_format = trending_topic["force_format"]
+    elif memory.get("recommended_format"):
+      target_format = memory.get("recommended_format")
+
+    if should_visual and post_data.get("generate_visual"):
+      image_path = None
+
+      # Step 1: Priority Curated Asset on Disk (User-specified, e.g. /var/lib/linkedin_media/...)
+      if trending_topic and trending_topic.get("force_image_path"):
+        fpath = trending_topic["force_image_path"]
+        if os.path.exists(fpath):
+          image_path = fpath
+          log(f"🖼️ Using priority curated visual asset: {image_path}")
         else:
-          log("⚠️ Document upload failed; falling back to single Sunburst/Flare infographic...")
+          log(f"⚠️ force_image_path specified but file not found on disk: {fpath}")
 
-    if not media_urn:
-      log("🎨 Publishing single developer-grade architecture diagram...")
-      if not image_path:
-        image_path = generate_infographic_card(
-            title=post_data.get("visual_title", post_data.get("topic", "AI Workflow Architecture")),
-            subtitle=post_data.get("visual_subtitle", "Zero-cost, event-driven infrastructure eliminating 80% of operational tasks"),
-            steps=post_data.get("visual_nodes", post_data.get("visual_steps", [])),
-            badge=post_data.get("visual_badge", pillar.get("badge", "ARCHITECTURE BLUEPRINT")),
-            stats=post_data.get("visual_stats", None)
+      # Step 2: Priority Remote Asset URL (User-specified link)
+      if not image_path and trending_topic and trending_topic.get("force_image_url"):
+        log(f"🌐 Downloading priority remote visual asset: {trending_topic['force_image_url']}")
+        image_path = harvest_and_optimize_image(trending_topic["force_image_url"])
+
+      # Step 3: Harvested High-Res Editorial Asset from Source Article
+      if not image_path and trending_topic and trending_topic.get("image_url"):
+        log(f"🌐 Harvesting high-res editorial graphic from trending source: {trending_topic['image_url']}")
+        image_path = harvest_and_optimize_image(trending_topic["image_url"])
+
+      # Step 4: Generative Whiteboard (Sunburst / Flare) if no external graphic
+      if not image_path and openai_api_key:
+        log("✨ Generating architecture visual via OpenAI gpt-image-2.5-sunburst / flare...")
+        design_notes = memory.get("visual_design_notes")
+        image_path = generate_flare_architecture_diagram(
+            post_data, openai_api_key, design_notes=design_notes, api_key=api_key, model=model, base_url=base_url
         )
-      if image_path:
-        media_urn = upload_image_to_linkedin(image_path, linkedin_token, author_urn)
-        if media_urn:
-          post_format = "infographic"
-          media_path = image_path
 
-  post_urn = publish_to_linkedin(
-      post_data["content"], linkedin_token, author_urn, media_urn=media_urn, title=media_title
-  )
-  save_post_to_db(
-      post_urn,
-      post_data["topic"],
-      post_data.get("hook_type", "General"),
-      post_data["content"],
-      post_format=post_format,
-      media_urn=media_urn,
-      image_path=media_path,
-      trend_source_title=trending_topic.get("title") if trending_topic else None,
-      trend_source_url=trending_topic.get("url") if trending_topic else None,
-      pillar_name=pillar.get("pillar_name")
-  )
-  return True
+      if target_format == "carousel":
+        log("📑 Target format is CAROUSEL. Generating 5-slide Hybrid PDF deck with Sunburst cover...")
+        pdf_path = generate_carousel_deck(post_data, sunburst_cover_path=image_path)
+        if pdf_path:
+          media_urn = upload_document_to_linkedin(pdf_path, linkedin_token, author_urn)
+          if media_urn:
+            post_format = "carousel"
+            media_path = pdf_path
+          else:
+            log("⚠️ Document upload failed; falling back to single Sunburst/Flare infographic...")
+
+      if not media_urn:
+        log("🎨 Publishing single developer-grade architecture diagram...")
+        if not image_path:
+          image_path = generate_infographic_card(
+              title=post_data.get("visual_title", post_data.get("topic", "AI Workflow Architecture")),
+              subtitle=post_data.get("visual_subtitle", "Zero-cost, event-driven infrastructure eliminating 80% of operational tasks"),
+              steps=post_data.get("visual_nodes", post_data.get("visual_steps", [])),
+              badge=post_data.get("visual_badge", pillar.get("badge", "ARCHITECTURE BLUEPRINT")),
+              stats=post_data.get("visual_stats", None)
+          )
+        if image_path:
+          media_urn = upload_image_to_linkedin(image_path, linkedin_token, author_urn)
+          if media_urn:
+            post_format = "infographic"
+            media_path = image_path
+
+    post_urn = publish_to_linkedin(
+        post_data["content"], linkedin_token, author_urn, media_urn=media_urn, title=media_title
+    )
+    save_post_to_db(
+        post_urn,
+        post_data["topic"],
+        post_data.get("hook_type", "General"),
+        post_data["content"],
+        post_format=post_format,
+        media_urn=media_urn,
+        image_path=media_path,
+        trend_source_title=trending_topic.get("title") if trending_topic else None,
+        trend_source_url=trending_topic.get("url") if trending_topic else None,
+        pillar_name=pillar.get("pillar_name")
+    )
+    return True
+  except Exception as e:
+    import traceback
+    err_str = str(e)
+    log(f"🚨 FATAL: Error executing publish job: {err_str}")
+    send_publishing_failure_alert_email(
+        error_message=err_str,
+        topic=trending_topic.get("title") if (trending_topic and isinstance(trending_topic, dict)) else "Daily Scheduled Post",
+        details=traceback.format_exc()
+    )
+    return False
 
 
 def check_and_publish_dynamically():
@@ -2555,6 +2570,96 @@ def send_expiry_alert_email(remaining_days, expires_at_str, client_id, alert_ema
     return True
   except Exception as e:
     log(f"❌ Error sending alert email: {e}")
+    return False
+
+
+def send_publishing_failure_alert_email(error_message, topic="Daily Scheduled Post", details=""):
+  """Sends an emergency failure alert email ONLY when a post fails to publish. Zero emails on success."""
+  config = load_config()
+  smtp_cfg = config.get("smtp", {})
+  alert_email = config.get("alert_email") or smtp_cfg.get("smtp_user") or "markantoni66@gmail.com"
+  client_id = config.get("linkedin_client_id", "77vfwia3r70c6k")
+
+  import smtplib
+  from email.mime.multipart import MIMEMultipart
+  from email.mime.text import MIMEText
+
+  host = smtp_cfg.get("smtp_host", "smtp.gmail.com")
+  port = int(smtp_cfg.get("smtp_port", 587))
+  user = smtp_cfg.get("smtp_user", alert_email)
+  pwd = smtp_cfg.get("smtp_pass") or config.get("smtp_pass")
+
+  if not pwd:
+    log("⚠️ Cannot send failure alert email: missing SMTP password ('smtp_pass') in /etc/linkedin_config.json.")
+    return False
+
+  renew_url = (
+      f"https://www.linkedin.com/oauth/v2/authorization?"
+      f"response_type=code&client_id={client_id}&"
+      f"redirect_uri=https://n8n.markdudov.com/webhook/linkedin-oauth-callback&"
+      f"scope=w_member_social%20openid%20profile"
+  )
+
+  sofia_tz = zoneinfo.ZoneInfo("Europe/Sofia")
+  now_str = datetime.datetime.now(sofia_tz).strftime("%d.%m.%Y в %H:%M ч.")
+  subject = f"🚨 ВНИМАНИЕ: Неуспешно публикуване на LinkedIn пост ({now_str})"
+
+  clean_details = html.escape(details[-1200:]) if details else ""
+
+  html_content = f"""<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f4f6f8; margin: 0; padding: 25px; }}
+    .container {{ max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 12px; padding: 35px; box-shadow: 0 4px 16px rgba(0,0,0,0.06); }}
+    h2 {{ color: #dc2626; margin-top: 0; font-size: 22px; }}
+    .badge {{ display: inline-block; background: #fee2e2; color: #991b1b; padding: 6px 14px; border-radius: 12px; font-weight: bold; font-size: 13px; margin-bottom: 15px; }}
+    p {{ color: #334155; line-height: 1.6; font-size: 15px; }}
+    .error-box {{ background: #0f172a; color: #f87171; font-family: monospace; padding: 15px; border-radius: 8px; font-size: 13px; overflow-x: auto; white-space: pre-wrap; margin: 20px 0; }}
+    .btn {{ display: inline-block; background-color: #0a66c2; color: #ffffff !important; text-decoration: none; padding: 12px 24px; border-radius: 8px; font-weight: bold; font-size: 15px; margin-top: 15px; }}
+    .footer {{ font-size: 12px; color: #888888; border-top: 1px solid #eeeeee; padding-top: 15px; margin-top: 25px; }}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="badge">🚨 АВТОНОМНО ПУБЛИКУВАНЕ: ПРЕКЪСВАНЕ</div>
+    <h2>Внимание: Днешният LinkedIn пост не можа да се публикува</h2>
+    <p>Здравей, Марк,</p>
+    <p>Системата за автоматично публикуване опита да качи днешния пост на <strong>{now_str}</strong>, но възникна неочаквана грешка.</p>
+    
+    <p><strong>Заглавие / Тема:</strong> {html.escape(topic or 'Неизвестна')}</p>
+    <p><strong>Грешка:</strong> <span style="color:#dc2626;font-weight:bold;">{html.escape(str(error_message))}</span></p>
+    
+    <div class="error-box">{clean_details or html.escape(str(error_message))}</div>
+    
+    <p>Ако грешката е свързана с изтекъл или невалиден LinkedIn Access Token (HTTP 401), можеш да го подновиш веднага с 1 клик:</p>
+    <div style="text-align: center;">
+      <a href="{renew_url}" class="btn">👉 Поднови LinkedIn токена с 1 клик</a>
+    </div>
+    
+    <div class="footer">
+      Това автоматично системно съобщение се изпраща САМО при възникнал проблем от Oracle VM сървъра на Марк Дудов.
+    </div>
+  </div>
+</body>
+</html>"""
+
+  msg = MIMEMultipart("alternative")
+  msg["Subject"] = subject
+  msg["From"] = f"LinkedIn AI Engine <{user}>"
+  msg["To"] = alert_email
+  msg.attach(MIMEText(html_content, "html", "utf-8"))
+
+  try:
+    with smtplib.SMTP(host, port, timeout=15) as server:
+      server.starttls()
+      server.login(user, pwd)
+      server.send_message(msg)
+    log(f"🚨 Emergency failure alert email successfully dispatched to {alert_email}!")
+    return True
+  except Exception as e:
+    log(f"❌ Failed to dispatch emergency failure email: {e}")
     return False
 
 
