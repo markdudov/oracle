@@ -509,13 +509,14 @@ def generate_infographic_card(title, subtitle, steps=None, badge="AI WORKFLOW AR
 def generate_flare_architecture_diagram(post_data, openai_api_key):
   """
   Generates an authentic, human-grade software architecture diagram using OpenAI gpt-image-2.5-flare.
-  Styled like an export from Figma by a Senior Product Designer at Stripe or Linear.
+  Styled as an authentic hand-drawn digital whiteboard sketch (Excalidraw / iPad Apple Pencil).
+  Looks 100% human-made by a Senior Staff Software Engineer during a technical architecture review.
   Zero neon glow, zero robotic clichés. Falls back gracefully if unavailable.
   """
   if not openai_api_key:
     return None
 
-  title = post_data.get("visual_title") or post_data.get("topic") or "Automated System Architecture"
+  title = post_data.get("visual_title") or post_data.get("topic") or "Event-Driven System Architecture"
   badge = post_data.get("visual_badge", "SYSTEM DESIGN")
   subtitle = post_data.get("visual_subtitle", "From webhook ingestion to intelligent processing and database dispatch")
   nodes = post_data.get("visual_nodes") or post_data.get("visual_steps") or []
@@ -527,42 +528,42 @@ def generate_flare_architecture_diagram(post_data, openai_api_key):
         b = node.get("badge", f"0{idx+1}")
         t = node.get("title", "")
         c = node.get("code", "")
-        node_descriptions.append(f"{idx+1}. Card {b}: '{t}' with code: {c}")
+        node_descriptions.append(f"- Box {idx+1} ({b}): \"{t}\" with hand-sketched note: {c}")
       elif isinstance(node, str):
-        node_descriptions.append(f"{idx+1}. {node}")
+        node_descriptions.append(f"- Box {idx+1}: {node}")
 
   nodes_str = "\n".join(node_descriptions) if node_descriptions else (
-      "1. Card 01 / Ingestion: 'Event Ingestion' with realistic JSON payload block and webhook validation.\n"
-      "2. Card 02 / Logic Engine: 'Contextual AI Orchestration' showing rule validation and multi-agent routing.\n"
-      "3. Card 03 / Database: 'PostgreSQL & Dispatch' with realistic SQL upsert syntax and event queue."
+      "- Box 1: \"Webhook Ingestion (n8n)\" with sketched JSON payload curly braces\n"
+      "- Connecting sketched arrow: \"hmac validated -> async dispatch\"\n"
+      "- Box 2: \"Contextual AI Agent\" with sketched neural icon and \"LLM + pgvector memory\"\n"
+      "- Connecting sketched arrow: \"tool call -> execute\"\n"
+      "- Box 3: \"PostgreSQL & API Actions\" with neat database cylinder sketch and \"200 OK sent\""
   )
 
-  flare_prompt = f"""An authentic, minimalist software architecture diagram designed by a Senior Product Designer at Stripe or Linear.
-Exported directly from Figma. High-end modern developer aesthetics.
-Canvas: Matte charcoal dark background (#0B0E14), clean and restrained, completely matte finish, zero neon glow, zero sci-fi effects.
+  flare_prompt = f"""An authentic hand-drawn software architecture diagram sketched on a digital whiteboard (Excalidraw / iPad Apple Pencil style).
+Aesthetic: Dark mode technical whiteboard (#121212 canvas).
+Hand-drawn sketch lines with subtle organic imperfections, clean architectural handwriting (neat engineer drafting lettering, 100% legible).
 
-Header Area:
-- Small muted label: "SYSTEM ARCHITECTURE  •  {badge.upper()}"
-- Main title: "{title}" in clean, bold Swiss typography (Geist / Inter style, crisp white).
-- Subtitle: "{subtitle}" in muted slate gray (#8B949E).
-- Top right status pill: subtle muted green dot "● Production".
+Top Header (sketched neatly at the top):
+- Category tag: "// {badge.upper()}" in small neat architectural handwriting.
+- Main title: "{title}" in bold hand-lettered architectural caps.
+- Subtitle note: "{subtitle}" in neat handwritten script.
 
-Main Architecture Pipeline:
-A clean horizontal system flow with 3 distinct matte cards:
+Horizontal System Architecture Flow:
+3 hand-sketched rectangular boxes connected by hand-drawn directional arrows with handwritten technical annotations:
 {nodes_str}
 
-Styling Rules:
-- Matte dark slate cards (#141721) with fine 1px hairline borders (#232736).
-- Realistic code blocks (JSON, SQL, Python) with authentic, clean syntax highlighting.
-- Thin, muted slate-gray connecting lines with subtle, elegant arrowheads.
-- Subtle muted status indicators (e.g. slate green "● Live", soft blue "● Running").
-- Real technical logo or monochrome icon styling (e.g. PostgreSQL, Python, Webhooks).
+Colors & Visual Styling:
+- Off-white chalk lines (#E4E4E7) on deep matte dark canvas (#121212).
+- Muted pastel accent fills (soft pastel teal #5EEAD4, soft pastel purple #C084FC).
+- Hand-sketched technical icons (database cylinder, code brackets, minimal neural sketch).
+- Looks 100% human, like a Staff Software Engineer sketched it during a system design review on an iPad.
 
 Strictly prohibited:
-No glowing neon borders, no sci-fi brains, no 3D shiny buttons, no futuristic holograms, no clipart, no distorted text, no cartoon characters."""
+No 3D renders, no shiny chrome, no generic AI glowing neon, no futuristic holograms, no artificial gradients, no robotic gloss, no stock clipart."""
 
   try:
-    log("✨ Calling OpenAI gpt-image-2.5-flare with Senior Designer prompt...")
+    log("✨ Calling OpenAI gpt-image-2.5-flare with Excalidraw Human Whiteboard prompt...")
     payload = {
         "model": "gpt-image-2.5-flare",
         "prompt": flare_prompt,
