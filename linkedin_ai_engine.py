@@ -1320,11 +1320,12 @@ Anchor the post around this real-world trend or tension.
   user_prompt = f"""Generate today's LinkedIn post focusing strictly on Software Engineering, Autonomous AI Agents, or Real-World Automation Workflows (n8n, Python).
 {pillar_section}
 {trend_section}
-LEARNINGS FROM OUR POST PERFORMANCE DATABASE:
-- WINNING PATTERNS TO REPLICATE: {memory.get('winning_hooks')}
-- PATTERNS THAT FAILED OR CAUSED LOW ENGAGEMENT (AVOID THESE): {memory.get('low_performing_patterns')}
-- TOPICS OUR AUDIENCE CARES ABOUT MOST: {memory.get('top_topics')}
-- STRATEGIC INSIGHT: {memory.get('insights')}
+LEARNINGS FROM OUR POST PERFORMANCE DATABASE (WEEKLY REINFORCEMENT LOOP):
+- AUDIENCE FAVORITES (POST MORE OF THESE TOPICS): {memory.get('top_topics')}
+- WINNING HOOKS & STRUCTURES TO REPLICATE: {memory.get('winning_hooks')}
+- LOW ENGAGEMENT PATTERNS (AVOID THESE): {memory.get('low_performing_patterns')}
+- STRATEGIC DIRECTIVE: {memory.get('insights')}
+- CORE MANDATE: Actively amplify and double down on the topics, angles, and technical workflows that received the most likes and comments from our audience. Expand on what works!
 {visual_instruction}
 
 Format the output strictly as clean JSON with these keys:
@@ -1455,9 +1456,9 @@ def publish_to_linkedin(content, access_token, author_urn=None, media_urn=None, 
 
 def save_post_to_db(
     post_urn, topic, hook_type, content, post_format="text_only", media_urn=None, image_path=None,
-    trend_source_title=None, trend_source_url=None
+    trend_source_title=None, trend_source_url=None, pillar_name=None
 ):
-  """Saves published post into PostgreSQL table 'linkedin_posts' with format and trend metadata."""
+  """Saves published post into PostgreSQL table 'linkedin_posts' with format, trend, and pillar metadata."""
   clean_urn = post_urn.replace("'", "''")
   clean_topic = topic.replace("'", "''")
   clean_hook = hook_type.replace("'", "''")
@@ -1467,22 +1468,23 @@ def save_post_to_db(
   clean_path = (image_path or "").replace("'", "''")
   clean_trend_title = (trend_source_title or "").replace("'", "''")
   clean_trend_url = (trend_source_url or "").replace("'", "''")
+  clean_pillar = (pillar_name or "").replace("'", "''")
 
   sql = f"""
     INSERT INTO linkedin_posts (
         linkedin_post_urn, topic, hook_type, content, post_format, media_urn, image_path,
-        trend_source_title, trend_source_url,
+        trend_source_title, trend_source_url, pillar_name,
         published_at, hour_of_day, day_of_week
     )
     VALUES (
         '{clean_urn}', '{clean_topic}', '{clean_hook}', '{clean_content}', '{clean_format}', '{clean_media}', '{clean_path}',
-        '{clean_trend_title}', '{clean_trend_url}', NOW(),
+        '{clean_trend_title}', '{clean_trend_url}', '{clean_pillar}', NOW(),
         EXTRACT(HOUR FROM NOW()), TRIM(TO_CHAR(NOW(), 'Day'))
     )
     ON CONFLICT (linkedin_post_urn) DO NOTHING;
     """
   run_psql(sql)
-  log(f"💾 Post [{clean_format}] recorded in PostgreSQL database with URN: {post_urn}")
+  log(f"💾 Post [{clean_format}] ({clean_pillar}) recorded in PostgreSQL database with URN: {post_urn}")
 
 
 def fetch_linkedin_social_actions(post_urn, access_token):
@@ -1613,7 +1615,8 @@ def execute_publish_job():
       media_urn=media_urn,
       image_path=media_path,
       trend_source_title=trending_topic.get("title") if trending_topic else None,
-      trend_source_url=trending_topic.get("url") if trending_topic else None
+      trend_source_url=trending_topic.get("url") if trending_topic else None,
+      pillar_name=pillar.get("pillar_name")
   )
   return True
 
@@ -1735,7 +1738,7 @@ def run_feedback_loop_pipeline():
       p["comments"] = comments
       p["engagement_rate"] = score
 
-  # Compute A/B format metrics (text_only vs infographic)
+  # Compute A/B format metrics (carousel vs infographic vs text)
   format_sql = """
     SELECT json_agg(t) FROM (
         SELECT post_format, COUNT(*) as post_count, 
@@ -1750,12 +1753,31 @@ def run_feedback_loop_pipeline():
   format_out = run_psql(format_sql)
   format_stats = json.loads(format_out) if format_out and format_out != "null" else []
 
+  # Compute Weekly Content Pillar Performance
+  pillar_sql = """
+    SELECT json_agg(t) FROM (
+        SELECT COALESCE(pillar_name, 'Uncategorized') as pillar_name, COUNT(*) as post_count, 
+               COALESCE(ROUND(AVG(engagement_rate)::numeric, 2), 0) as avg_engagement_score,
+               COALESCE(ROUND(AVG(likes)::numeric, 2), 0) as avg_likes,
+               COALESCE(ROUND(AVG(comments)::numeric, 2), 0) as avg_comments
+        FROM linkedin_posts
+        WHERE published_at >= NOW() - INTERVAL '30 days'
+        GROUP BY pillar_name
+        ORDER BY avg_engagement_score DESC
+    ) t;
+    """
+  pillar_out = run_psql(pillar_sql)
+  pillar_stats = json.loads(pillar_out) if pillar_out and pillar_out != "null" else []
+
   # Run Claude Sonnet 5 Synthesis for Content + Dynamic Posting Hour + Visual A/B Strategy
   analysis_prompt = f"""You are an elite LinkedIn Growth Scientist. Analyze our historical post performance data, identify content patterns, and CALCULATE THE OPTIMAL POSTING TIME AND VISUAL FORMAT FOR {target_day_name.upper()}.
 Note: We publish strictly Monday through Friday, 1 post per day.
 
 HISTORICAL POST DATA:
 {json.dumps(posts, indent=2)}
+
+CONTENT PILLAR PERFORMANCE (WEEKLY ENGAGEMENT BREAKDOWN):
+{json.dumps(pillar_stats, indent=2)}
 
 FORMAT PERFORMANCE (A/B TESTING DATA):
 {json.dumps(format_stats, indent=2)}
@@ -1776,13 +1798,19 @@ TASK:
    - Compare performance across `carousel` (5-slide PDF document), `infographic` (single architecture diagram), and `text_only` posts.
    - RULE 1: If carousels or infographics generate equal or higher engagement / dwell time (or if we have < 3 carousels tested), set "should_generate_visual": true to maintain maximum algorithmic reach.
    - RULE 2: If visual posts suffer lower engagement or fewer comments than pure text posts over a statistically significant sample (> 5 posts), set "should_generate_visual": false to protect organic reach.
+5. WEEKLY AUDIENCE REINFORCEMENT (POST MORE OF WHAT WORKS):
+   - Review which topics, technical hooks, and content pillars got the most likes and comments.
+   - In "top_topics", explicitly list the winning themes and sub-niches that resonated most and instruct the engine to POST MORE OF THESE in future posts!
+   - In "best_performing_pillar", output the name of the content pillar that received the strongest engagement.
+   - In "insights", synthesize an actionable directive detailing what winning angles to double down on.
 
 Format the response strictly as valid JSON:
 {{
   "winning_hooks": "Clear summary of 2-3 top hook styles that generated maximum interest",
-  "low_performing_patterns": "What patterns fell flat or got ignored",
-  "top_topics": "Topics that resonated most with tech/AI professionals",
-  "insights": "Strategic copywriting directive for upcoming posts",
+  "low_performing_patterns": "What patterns fell flat or got ignored (AVOID THESE)",
+  "top_topics": "Specific developer topics and workflows that received highest likes (POST MORE OF THESE)",
+  "best_performing_pillar": "Winning content pillar with highest audience engagement",
+  "insights": "Strategic copywriting directive instructing the engine to amplify winning themes",
   "optimal_posting_hour_sofia": 9,
   "optimal_posting_minute": 30,
   "timing_insights": "Detailed rationale explaining why this specific time was chosen based on the data",
@@ -1817,9 +1845,12 @@ Format the response strictly as valid JSON:
     # A/B visual strategy
     should_vis = bool(res.get("should_generate_visual", True))
     v_strat = res.get("visual_strategy_recommendation", "").replace("'", "''")
+    best_pillar = res.get("best_performing_pillar", "").replace("'", "''")
     v_metrics_json = json.dumps({
         "should_generate_visual": should_vis,
         "format_stats": format_stats,
+        "pillar_stats": pillar_stats,
+        "best_performing_pillar": best_pillar,
         "updated_at": datetime.datetime.now().isoformat()
     }).replace("'", "''")
 
