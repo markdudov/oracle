@@ -219,14 +219,16 @@ def call_ai_chat(
     return res["choices"][0]["message"]["content"]
 
 
+SUPPORTED_LINKEDIN_API_VERSIONS = ["202608", "202601", "202509", "202503"]
+DEFAULT_LINKEDIN_API_VERSION = "202608"
+
+
 def get_linkedin_api_version():
-  """Returns the active LinkedIn API version."""
-  now = datetime.datetime.now()
-  ver = now.strftime("%Y%m")
-  return "202608" if ver < "202608" else ver
+  """Returns the verified active LinkedIn REST API version."""
+  return DEFAULT_LINKEDIN_API_VERSION
 
 
-def generate_infographic_card(title, subtitle, steps, badge="⚡ AI & AUTOMATION"):
+def generate_infographic_card(title, subtitle, steps, badge="AI & AUTOMATION"):
   """Generates a clean, high-converting 1200x1200 dark-mode technical infographic card."""
   try:
     from PIL import Image, ImageDraw, ImageFont
@@ -260,9 +262,15 @@ def generate_infographic_card(title, subtitle, steps, badge="⚡ AI & AUTOMATION
   except Exception:
     font_title = font_sub = font_step_title = font_step_num = font_badge = ImageFont.load_default()
 
-  # Header badge
-  draw.rounded_rectangle([80, 70, 480, 125], radius=16, fill="#1E293B", outline="#10B981", width=2)
-  draw.text((105, 84), badge.upper(), fill="#10B981", font=font_badge)
+  # Header badge with dynamic width
+  badge_text = badge.replace("⚡", "").strip().upper()
+  try:
+    bbox = draw.textbbox((0, 0), badge_text, font=font_badge)
+    badge_w = bbox[2] - bbox[0] + 40
+  except Exception:
+    badge_w = 320
+  draw.rounded_rectangle([80, 70, 80 + max(220, badge_w), 125], radius=16, fill="#1E293B", outline="#10B981", width=2)
+  draw.text((100, 84), badge_text, fill="#10B981", font=font_badge)
 
   # Title & subtitle
   clean_title = (title[:42] + "...") if len(title) > 42 else title
@@ -295,10 +303,10 @@ def generate_infographic_card(title, subtitle, steps, badge="⚡ AI & AUTOMATION
     draw.text((225, y + 115), s_desc, fill="#94A3B8", font=font_sub)
     y += 250
 
-  # Footer bar
+  # Footer bar (clean typography, no missing emoji glyphs)
   draw.line([(80, 1090), (1120, 1090)], fill="#1E293B", width=2)
   draw.text((80, 1120), "Mark Dudov • AI Automation Studio", fill="#64748B", font=font_sub)
-  draw.text((940, 1120), "Save & Follow 🔖", fill="#10B981", font=font_sub)
+  draw.text((950, 1120), "Save & Repost", fill="#10B981", font=font_sub)
 
   ts = int(time.time())
   out_path = f"/var/lib/linkedin_media/infographic_{ts}.png"
@@ -312,24 +320,41 @@ def generate_infographic_card(title, subtitle, steps, badge="⚡ AI & AUTOMATION
 
 
 def upload_image_to_linkedin(image_path, access_token, author_urn):
-  """Uploads an image binary to LinkedIn via the official REST Images API."""
-  api_version = get_linkedin_api_version()
+  """Uploads an image binary to LinkedIn via the official REST Images API with version fallback."""
   init_url = "https://api.linkedin.com/rest/images?action=initializeUpload"
-  headers = {
-      "Authorization": f"Bearer {access_token}",
-      "LinkedIn-Version": api_version,
-      "X-Restli-Protocol-Version": "2.0.0",
-      "Content-Type": "application/json"
-  }
   payload = {"initializeUploadRequest": {"owner": author_urn}}
-  req = urllib.request.Request(init_url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
+
+  upload_url = None
+  image_urn = None
+
+  for api_version in SUPPORTED_LINKEDIN_API_VERSIONS:
+    headers = {
+        "Authorization": f"Bearer {access_token}",
+        "LinkedIn-Version": api_version,
+        "X-Restli-Protocol-Version": "2.0.0",
+        "Content-Type": "application/json"
+    }
+    req = urllib.request.Request(init_url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
+    try:
+      with urllib.request.urlopen(req, timeout=30) as resp:
+        res = json.loads(resp.read().decode("utf-8"))
+        upload_url = res["value"]["uploadUrl"]
+        image_urn = res["value"]["image"]
+        break
+    except urllib.error.HTTPError as e:
+      if e.code == 426:
+        log(f"⚠️ LinkedIn REST Images API rejected version {api_version} (426). Trying fallback...")
+        continue
+      log(f"⚠️ Error initializing LinkedIn image upload: {e}")
+      return None
+    except Exception as e:
+      log(f"⚠️ Error initializing LinkedIn image upload: {e}")
+      return None
+
+  if not upload_url or not image_urn:
+    return None
 
   try:
-    with urllib.request.urlopen(req, timeout=30) as resp:
-      res = json.loads(resp.read().decode("utf-8"))
-      upload_url = res["value"]["uploadUrl"]
-      image_urn = res["value"]["image"]
-
     with open(image_path, "rb") as f:
       img_data = f.read()
 
@@ -344,7 +369,7 @@ def upload_image_to_linkedin(image_path, access_token, author_urn):
         log(f"🖼️ Successfully uploaded infographic to LinkedIn! Image URN: {image_urn}")
         return image_urn
   except Exception as e:
-    log(f"⚠️ Error uploading image to LinkedIn: {e}")
+    log(f"⚠️ Error uploading image binary to LinkedIn: {e}")
   return None
 
 
@@ -454,21 +479,13 @@ def get_linkedin_author_urn(access_token):
 
 
 def publish_to_linkedin(content, access_token, author_urn=None, media_urn=None):
-  """Publishes post to LinkedIn via the official /rest/posts API, optionally with an image."""
+  """Publishes post to LinkedIn via the official /rest/posts API with automatic version fallback."""
   if not author_urn:
     author_urn = get_linkedin_author_urn(access_token)
     if not author_urn:
       raise ValueError("Could not determine LinkedIn author URN from token.")
 
-  api_version = get_linkedin_api_version()
   url = "https://api.linkedin.com/rest/posts"
-  headers = {
-      "Authorization": f"Bearer {access_token}",
-      "Content-Type": "application/json",
-      "X-Restli-Protocol-Version": "2.0.0",
-      "LinkedIn-Version": api_version,
-  }
-
   payload = {
       "author": author_urn,
       "commentary": content,
@@ -491,15 +508,36 @@ def publish_to_linkedin(content, access_token, author_urn=None, media_urn=None):
     }
 
   data = json.dumps(payload).encode("utf-8")
-  req = urllib.request.Request(url, data=data, headers=headers, method="POST")
 
-  with urllib.request.urlopen(req, timeout=30) as resp:
-    post_urn = resp.headers.get("x-restli-id") or resp.headers.get(
-        "X-LinkedIn-Id"
-    )
-    media_tag = " [with Infographic]" if media_urn else " [Text Only]"
-    log(f"🚀 Successfully published to LinkedIn{media_tag}! Post URN: {post_urn}")
-    return post_urn or f"urn:li:share:{int(time.time())}"
+  for api_version in SUPPORTED_LINKEDIN_API_VERSIONS:
+    headers = {
+        "Authorization": f"Bearer {access_token}",
+        "Content-Type": "application/json",
+        "X-Restli-Protocol-Version": "2.0.0",
+        "LinkedIn-Version": api_version,
+    }
+    req = urllib.request.Request(url, data=data, headers=headers, method="POST")
+
+    try:
+      with urllib.request.urlopen(req, timeout=30) as resp:
+        post_urn = resp.headers.get("x-restli-id") or resp.headers.get(
+            "X-LinkedIn-Id"
+        )
+        media_tag = " [with Infographic]" if media_urn else " [Text Only]"
+        log(f"🚀 Successfully published to LinkedIn{media_tag}! Post URN: {post_urn}")
+        return post_urn or f"urn:li:share:{int(time.time())}"
+    except urllib.error.HTTPError as e:
+      if e.code == 426:
+        log(f"⚠️ LinkedIn REST Posts API returned 426 for version {api_version}. Trying fallback version...")
+        continue
+      if media_urn:
+        log(f"⚠️ LinkedIn publish failed with media ({e}). Retrying immediately as text-only...")
+        return publish_to_linkedin(content, access_token, author_urn=author_urn, media_urn=None)
+      err_body = e.read().decode("utf-8") if e.fp else ""
+      log(f"❌ LinkedIn publish failed with HTTP {e.code}: {err_body}")
+      raise
+
+  raise RuntimeError("All supported LinkedIn API versions failed with HTTP 426.")
 
 
 def save_post_to_db(post_urn, topic, hook_type, content, post_format="text_only", media_urn=None, image_path=None):
@@ -528,25 +566,33 @@ def save_post_to_db(post_urn, topic, hook_type, content, post_format="text_only"
 
 
 def fetch_linkedin_social_actions(post_urn, access_token):
-  """Fetches social engagement (likes, comments) for a given post URN."""
+  """Fetches social engagement (likes, comments) for a given post URN with version fallback."""
   encoded_urn = urllib.parse.quote(post_urn)
   url = f"https://api.linkedin.com/rest/socialActions/{encoded_urn}"
-  api_version = get_linkedin_api_version()
-  headers = {
-      "Authorization": f"Bearer {access_token}",
-      "X-Restli-Protocol-Version": "2.0.0",
-      "LinkedIn-Version": api_version,
-  }
-  req = urllib.request.Request(url, headers=headers)
-  try:
-    with urllib.request.urlopen(req, timeout=15) as resp:
-      data = json.loads(resp.read().decode("utf-8"))
-      likes = data.get("likesSummary", {}).get("totalLikes", 0)
-      comments = data.get("commentsSummary", {}).get("totalComments", 0)
-      return {"likes": likes, "comments": comments}
-  except Exception as e:
-    log(f"⚠️ Error fetching social actions for {post_urn}: {e}")
-    return {"likes": 0, "comments": 0}
+  
+  for api_version in SUPPORTED_LINKEDIN_API_VERSIONS:
+    headers = {
+        "Authorization": f"Bearer {access_token}",
+        "X-Restli-Protocol-Version": "2.0.0",
+        "LinkedIn-Version": api_version,
+    }
+    req = urllib.request.Request(url, headers=headers)
+    try:
+      with urllib.request.urlopen(req, timeout=15) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+        likes = data.get("likesSummary", {}).get("totalLikes", 0)
+        comments = data.get("commentsSummary", {}).get("totalComments", 0)
+        return {"likes": likes, "comments": comments}
+    except urllib.error.HTTPError as e:
+      if e.code == 426:
+        continue
+      log(f"⚠️ Error fetching social actions for {post_urn}: {e}")
+      return {"likes": 0, "comments": 0}
+    except Exception as e:
+      log(f"⚠️ Error fetching social actions for {post_urn}: {e}")
+      return {"likes": 0, "comments": 0}
+
+  return {"likes": 0, "comments": 0}
 
 
 def execute_publish_job():
