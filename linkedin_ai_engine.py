@@ -97,7 +97,8 @@ def get_learning_memory():
     SELECT json_agg(t) FROM (
         SELECT winning_hooks, low_performing_patterns, top_topics, insights, 
                optimal_posting_hour, optimal_posting_minute, timing_insights, next_scheduled_post_at,
-               visual_strategy, visual_metrics, upcoming_topic, visual_design_notes
+               visual_strategy, visual_metrics, upcoming_topic, visual_design_notes,
+               recommended_format, client_acquisition_notes
         FROM linkedin_learning_memory
         ORDER BY id DESC
         LIMIT 1
@@ -133,6 +134,8 @@ def get_learning_memory():
       "timing_insights": "Morning professional window (09:00 - 10:00 Sofia).",
       "visual_strategy": "A/B test: start by testing clean technical workflow cards vs pure text.",
       "visual_metrics": {"should_generate_visual": True},
+      "recommended_format": "carousel",
+      "client_acquisition_notes": "Emphasize $0 added cloud costs, sub-400ms latency, and saving 15-20h/week. Always offer the full n8n JSON blueprint to qualify warm inbound leads.",
       "upcoming_topic": None,
       "visual_design_notes": None
   }
@@ -702,10 +705,14 @@ No 3D renders, no shiny chrome, no generic AI glowing neon, no futuristic hologr
   return None
 
 
-def generate_carousel_deck(topic_data):
+def generate_carousel_deck(topic_data, sunburst_cover_path=None):
   """
   Generates a high-retention 5-slide PDF carousel document for LinkedIn dwell time optimization.
-  Strictly designed for developers, technical founders, and automation engineers.
+  Slide 1: High-fidelity hand-drawn Sunburst architecture diagram (the thumb-stopping hook).
+  Slide 2: Layer 01 — Webhook Ingestion & Cryptographic Verification (HMAC, sub-15ms ack).
+  Slide 3: Layer 02 — Cognition & Agent Swarm (gpt-5.6-sol orchestrator, planner, executor, critic).
+  Slide 4: Layer 03 — PostgreSQL Queue & Persistence ($0 extra infra, SKIP LOCKED, LISTEN/NOTIFY).
+  Slide 5: Production Playbook & Inbound Client Conversion (Lead magnet & commercial CTA).
   """
   try:
     from PIL import Image, ImageDraw
@@ -714,14 +721,14 @@ def generate_carousel_deck(topic_data):
     return None
 
   W, H = 1200, 1200
-  font_hero = load_font("inter", 48, bold=True)
-  font_title = load_font("inter", 38, bold=True)
-  font_sub = load_font("inter", 21, bold=False)
+  font_hero = load_font("inter", 46, bold=True)
+  font_title = load_font("inter", 36, bold=True)
+  font_sub = load_font("inter", 20, bold=False)
   font_tag = load_font("mono", 14, bold=True)
   font_mono = load_font("mono", 16, bold=False)
-  font_card_title = load_font("inter", 23, bold=True)
-  font_card_body = load_font("inter", 17, bold=False)
-  font_footer = load_font("inter", 19, bold=False)
+  font_card_title = load_font("inter", 22, bold=True)
+  font_card_body = load_font("inter", 16, bold=False)
+  font_footer = load_font("inter", 18, bold=False)
   font_stat_val = load_font("inter", 44, bold=True)
   font_stat_lbl = load_font("inter", 15, bold=False)
   font_slide_num = load_font("mono", 15, bold=True)
@@ -734,271 +741,259 @@ def generate_carousel_deck(topic_data):
       for y in range(40, H, 40):
         draw.rectangle([x, y, x + 1, y + 1], fill="#151F33")
     # Top header bar
-    draw.text((70, 50), f"0{num} / 0{total}", fill="#10B981", font=font_slide_num)
-    draw.text((150, 50), "MARK DUDOV // AI & WORKFLOW ARCHITECTURE", fill="#64748B", font=font_tag)
+    draw.text((70, 45), f"0{num} / 0{total}", fill="#10B981", font=font_slide_num)
+    draw.text((150, 45), "MARK DUDOV // AI & WORKFLOW ARCHITECTURE", fill="#64748B", font=font_tag)
     draw.line([(70, 80), (1130, 80)], fill="#1E293B", width=1)
     # Bottom footer bar
     draw.line([(70, 1120), (1130, 1120)], fill="#1E293B", width=1)
-    draw.text((70, 1145), "AI Architecture Series", fill="#64748B", font=font_footer)
-    action_text = "Swipe next ->" if num < total else "Connect & Follow"
-    draw.text((950, 1145), action_text, fill="#10B981", font=font_footer)
+    draw.text((70, 1145), "AI & Workflow Architecture Series", fill="#64748B", font=font_footer)
+    action_text = "Swipe next ->" if num < total else "Connect & DM 'ARCHITECTURE'"
+    draw.text((860, 1145), action_text, fill="#10B981", font=font_footer)
     return img, draw
 
   c_data = topic_data.get("carousel_data") or {}
-  clean_badge = (c_data.get("badge") or topic_data.get("visual_badge") or "ARCHITECTURE GUIDE").replace("⚡", "").replace("✦", "").strip().upper()
+  clean_badge = (c_data.get("badge") or topic_data.get("visual_badge") or "ARCHITECTURE BLUEPRINT").replace("⚡", "").replace("✦", "").strip().upper()
 
   # -------------------------------------------------------------
-  # SLIDE 1: HOOK & TITLE COVER
+  # SLIDE 1: SUNBURST HAND-DRAWN COVER (OR DETERMINISTIC HERO)
   # -------------------------------------------------------------
   s1, d1 = base_slide(1)
-  d1.rounded_rectangle([70, 150, 380, 185], radius=6, fill="#064E3B", outline="#10B981", width=1)
-  d1.text((85, 158), f"[ {clean_badge[:22]} ]", fill="#10B981", font=font_tag)
+  if sunburst_cover_path and os.path.exists(sunburst_cover_path):
+    try:
+      with Image.open(sunburst_cover_path) as s_img:
+        s_copy = s_img.copy()
+        s_copy.thumbnail((1060, 990), Image.Resampling.LANCZOS)
+        sw, sh = s_copy.size
+        px = 70 + (1060 - sw) // 2
+        py = 95 + (1005 - sh) // 2
+        d1.rounded_rectangle([px - 4, py - 4, px + sw + 4, py + sh + 4], radius=16, fill="#0A0F1D", outline="#10B981", width=2)
+        s1.paste(s_copy, (px, py))
+        # Top right header indicator
+        d1.rounded_rectangle([W - 350, 36, W - 70, 70], radius=6, fill="#064E3B", outline="#10B981", width=1)
+        d1.text((W - 335, 45), f"[ {clean_badge[:22]} ]", fill="#10B981", font=font_tag)
+    except Exception as err:
+      log(f"⚠️ Error embedding Sunburst cover into Slide 1: {err}")
+  else:
+    d1.rounded_rectangle([70, 150, 380, 185], radius=6, fill="#064E3B", outline="#10B981", width=1)
+    d1.text((85, 158), f"[ {clean_badge[:22]} ]", fill="#10B981", font=font_tag)
 
-  s1_title = c_data.get("slide1_title") or topic_data.get("visual_title") or topic_data.get("topic") or "Building Zero-Cost\nAutonomous AI Agents"
-  title_lines = [l.strip() for l in s1_title.split("\n") if l.strip()][:2]
-  if not title_lines:
-    title_lines = ["Building Zero-Cost", "Autonomous AI Agents"]
-  elif len(title_lines) == 1 and len(title_lines[0]) > 32:
-    w_title = wrap_text(title_lines[0], font_hero, 1000, d1)
-    title_lines = w_title[:2]
+    s1_title = c_data.get("slide1_title") or topic_data.get("visual_title") or topic_data.get("topic") or "Building Zero-Cost\nAutonomous AI Agents"
+    title_lines = [l.strip() for l in s1_title.split("\n") if l.strip()][:2]
+    if not title_lines:
+      title_lines = ["Building Zero-Cost", "Autonomous AI Agents"]
+    elif len(title_lines) == 1 and len(title_lines[0]) > 32:
+      w_title = wrap_text(title_lines[0], font_hero, 1000, d1)
+      title_lines = w_title[:2]
 
-  ty = 225
-  for tl in title_lines:
-    d1.text((70, ty), tl, fill="#F8FAFC", font=font_hero)
-    ty += 60
+    ty = 225
+    for tl in title_lines:
+      d1.text((70, ty), tl, fill="#F8FAFC", font=font_hero)
+      ty += 60
 
-  s1_sub = c_data.get("slide1_subtitle") or topic_data.get("visual_subtitle") or "How engineering teams eliminate 18h/week of mundane operations using lightweight Python & n8n event-driven architecture."
-  w_sub = wrap_text(s1_sub, font_sub, 1040, d1)[:2]
-  sy = ty + 10
-  for sl in w_sub:
-    d1.text((70, sy), sl, fill="#94A3B8", font=font_sub)
-    sy += 30
+    s1_sub = c_data.get("slide1_subtitle") or topic_data.get("visual_subtitle") or "How engineering teams eliminate 18h/week of mundane operations using lightweight Python & n8n event-driven architecture."
+    w_sub = wrap_text(s1_sub, font_sub, 1040, d1)[:2]
+    sy = ty + 10
+    for sl in w_sub:
+      d1.text((70, sy), sl, fill="#94A3B8", font=font_sub)
+      sy += 30
 
-  # Learnings Box
-  d1.rounded_rectangle([70, 520, 1130, 970], radius=20, fill="#0D1322", outline="#1E293B", width=2)
-  d1.text((110, 565), "WHAT YOU WILL LEARN IN THIS GUIDE:", fill="#10B981", font=font_tag)
+    d1.rounded_rectangle([70, 520, 1130, 970], radius=20, fill="#0D1322", outline="#1E293B", width=2)
+    d1.text((110, 565), "WHAT YOU WILL LEARN IN THIS GUIDE:", fill="#10B981", font=font_tag)
 
-  default_learnings = [
-      "The flawed old cloud approach vs. modern lightweight agents",
-      "Complete end-to-end production architecture blueprint",
-      "Real performance metrics: $0/mo cost & sub-400ms latency",
-      "Actionable implementation steps you can deploy today"
-  ]
-  learnings = c_data.get("slide1_learnings") or default_learnings
-  for idx, text in enumerate(learnings[:4]):
-    iy = 625 + idx * 78
-    d1.rounded_rectangle([110, iy, 160, iy + 45], radius=8, fill="#11192C", outline="#22304A", width=1)
-    d1.text((122, iy + 12), f"0{idx+1}", fill="#38BDF8", font=font_slide_num)
-    d1.text((185, iy + 12), str(text)[:75], fill="#E2E8F0", font=font_card_body)
+    default_learnings = [
+        "The flawed old cloud approach vs. modern lightweight agents",
+        "Complete end-to-end production architecture blueprint",
+        "Real performance metrics: $0/mo cost & sub-400ms latency",
+        "Actionable implementation steps you can deploy today"
+    ]
+    learnings = c_data.get("slide1_learnings") or default_learnings
+    for idx, text in enumerate(learnings[:4]):
+      iy = 625 + idx * 78
+      d1.rounded_rectangle([110, iy, 160, iy + 45], radius=8, fill="#11192C", outline="#22304A", width=1)
+      d1.text((122, iy + 12), f"0{idx+1}", fill="#38BDF8", font=font_slide_num)
+      d1.text((185, iy + 12), str(text)[:75], fill="#E2E8F0", font=font_card_body)
 
   # -------------------------------------------------------------
-  # SLIDE 2: OLD WAY VS MODERN STACK
+  # SLIDE 2: LAYER 01 — WEBHOOK INGESTION & SECURITY GATE
   # -------------------------------------------------------------
   s2, d2 = base_slide(2)
-  d2.rounded_rectangle([70, 130, 320, 162], radius=6, fill="#064E3B", outline="#10B981", width=1)
-  d2.text((85, 137), "[ PARADIGM SHIFT ]", fill="#10B981", font=font_tag)
-  d2.text((70, 195), "The Old Way vs. The Modern Stack", fill="#F8FAFC", font=font_title)
-  d2.text((70, 250), "Why 80% of legacy AI projects fail, and how lightweight architectures succeed.", fill="#94A3B8", font=font_sub)
+  d2.rounded_rectangle([70, 120, 360, 155], radius=6, fill="#064E3B", outline="#10B981", width=1)
+  d2.text((85, 128), "[ LAYER 01: INGESTION & SECURITY ]", fill="#10B981", font=font_tag)
+  d2.text((70, 185), "Webhook Ingestion & Cryptographic Auth", fill="#F8FAFC", font=font_title)
+  d2.text((70, 240), "How to ingest high-frequency webhook streams with sub-15ms latency and zero duplicate tasks.", fill="#94A3B8", font=font_sub)
 
-  # Left Column: Old Way
-  d2.rounded_rectangle([70, 320, 580, 1050], radius=18, fill="#111522", outline="#3B1824", width=2)
-  d2.rounded_rectangle([100, 350, 250, 385], radius=6, fill="#450A0A")
-  d2.text((115, 358), "OLD APPROACH", fill="#EF4444", font=font_tag)
-  old_head = c_data.get("slide2_old_title") or "Heavy Cloud & Stacks"
-  d2.text((100, 410), old_head[:26], fill="#F8FAFC", font=font_card_title)
+  # Terminal Box
+  d2.rounded_rectangle([70, 300, 1130, 680], radius=16, fill="#080C16", outline="#1E293B", width=2)
+  d2.ellipse([95, 320, 107, 332], fill="#EF4444")
+  d2.ellipse([115, 320, 127, 332], fill="#F59E0B")
+  d2.ellipse([135, 320, 147, 332], fill="#10B981")
+  d2.text((165, 318), "POST /webhooks/inbound  —  FastAPI / n8n Gateway", fill="#64748B", font=font_mono)
+  d2.rounded_rectangle([920, 312, 1105, 340], radius=6, fill="#064E3B")
+  d2.text((935, 318), "202 ACCEPTED (< 14ms)", fill="#34D399", font=font_tag)
 
-  default_old = [
-      {"title": "Fragile Multi-Agent Swarms", "desc": "Over-engineered loops that hallucinate and burn API tokens indefinitely."},
-      {"title": "Exorbitant Infrastructure", "desc": "Paying thousands monthly for cloud servers and vector DBs before ROI."},
-      {"title": "High Latency & Lock-in", "desc": "Chaining 5 external services creating 5-10s delays and frequent downtime."},
-      {"title": "Black-box Debugging", "desc": "When something breaks, tracing failure through 10 nested agents is impossible."}
+  code_lines = [
+      ("POST /webhooks/inbound HTTP/1.1", "#38BDF8"),
+      ("X-Signature: hmac_sha256(webhook_secret, raw_payload)", "#FCD34D"),
+      ("Payload: {", "#F8FAFC"),
+      ('   "event_id": "evt_9841", "type": "task.created", "priority": "high",', "#34D399"),
+      ('   "source": "stripe_or_github", "action": "sync_customer_state"', "#34D399"),
+      ("}", "#F8FAFC"),
+      ("Edge Security: reject_replay_attack if abs(timestamp - now) > 300s", "#F87171"),
+      ("Deduplication: redis.setnx(f'dedup:{event_id}', ttl=86400) -> return 202", "#A78BFA"),
   ]
-  old_items = c_data.get("slide2_old_items") or default_old
-  y_cur = 470
-  for item in old_items[:4]:
-    i_title = item.get("title", "") if isinstance(item, dict) else str(item)
-    i_desc = item.get("desc", "") if isinstance(item, dict) else ""
-    d2.text((100, y_cur), f"[x]  {i_title[:30]}", fill="#FCA5A5", font=font_card_title)
-    w_lines = wrap_text(i_desc, font_card_body, 440, d2)
-    dy = y_cur + 32
-    for wl in w_lines[:2]:
-      d2.text((100, dy), wl, fill="#94A3B8", font=font_card_body)
-      dy += 24
-    y_cur += 135
+  cy = 370
+  for cl, col in code_lines:
+    d2.text((100, cy), cl, fill=col, font=font_mono)
+    cy += 35
 
-  # Right Column: Modern Stack
-  d2.rounded_rectangle([620, 320, 1130, 1050], radius=18, fill="#0D1926", outline="#065F46", width=2)
-  d2.rounded_rectangle([650, 350, 810, 385], radius=6, fill="#064E3B")
-  d2.text((665, 358), "MODERN STACK", fill="#10B981", font=font_tag)
-  new_head = c_data.get("slide2_new_title") or "Event-Driven Agents"
-  d2.text((650, 410), new_head[:26], fill="#F8FAFC", font=font_card_title)
-
-  default_new = [
-      {"title": "Single-Purpose Agents", "desc": "Deterministic Python & n8n nodes with strict input/output schemas."},
-      {"title": "Zero Added Cloud Costs", "desc": "Running locally or on low-cost virtual instances using open frameworks."},
-      {"title": "Sub-400ms Event Latency", "desc": "Direct webhook triggers emitting instant responses to users and databases."},
-      {"title": "Full Observability", "desc": "Clear execution logs in PostgreSQL with zero hallucination escape paths."}
+  cards_s2 = [
+      ("Cryptographic HMAC Guard", "Validates payload authenticity before invoking any downstream LLM or agent."),
+      ("Sub-15ms Immediate Ack", "Returns HTTP 202 before processing to prevent external webhook provider timeouts."),
+      ("Idempotency Replay Defense", "Prevents duplicate agent execution during network retry storms using event IDs.")
   ]
-  new_items = c_data.get("slide2_new_items") or default_new
-  y_cur = 470
-  for item in new_items[:4]:
-    i_title = item.get("title", "") if isinstance(item, dict) else str(item)
-    i_desc = item.get("desc", "") if isinstance(item, dict) else ""
-    d2.text((650, y_cur), f"[v]  {i_title[:30]}", fill="#6EE7B7", font=font_card_title)
-    w_lines = wrap_text(i_desc, font_card_body, 440, d2)
-    dy = y_cur + 32
-    for wl in w_lines[:2]:
-      d2.text((650, dy), wl, fill="#94A3B8", font=font_card_body)
-      dy += 24
-    y_cur += 135
+  for idx, (head, desc) in enumerate(cards_s2):
+    cx0 = 70 + idx * 365
+    cx1 = cx0 + 345
+    d2.rounded_rectangle([cx0, 715, cx1, 1080], radius=16, fill="#0D1322", outline="#1E293B", width=2)
+    d2.rounded_rectangle([cx0 + 20, 740, cx0 + 65, 775], radius=8, fill="#064E3B")
+    d2.text((cx0 + 30, 748), f"0{idx+1}", fill="#10B981", font=font_tag)
+    d2.text((cx0 + 20, 800), head, fill="#F8FAFC", font=font_card_title)
+    wls = wrap_text(desc, font_card_body, 305, d2)
+    dy = 850
+    for wl in wls:
+      d2.text((cx0 + 20, dy), wl, fill="#94A3B8", font=font_card_body)
+      dy += 26
 
   # -------------------------------------------------------------
-  # SLIDE 3: ARCHITECTURE BLUEPRINT (macOS Terminal Style)
+  # SLIDE 3: LAYER 02 — COGNITION & AGENT SWARM
   # -------------------------------------------------------------
   s3, d3 = base_slide(3)
-  x0, y0, x1, y1 = 70, 130, 1130, 1070
-  d3.rounded_rectangle([x0, y0, x1, y1], radius=20, fill="#0D1322", outline="#1E293B", width=2)
-  d3.line([(x0, y0 + 64), (x1, y0 + 64)], fill="#1E293B", width=2)
-  d3.ellipse([x0 + 26, y0 + 24, x0 + 42, y0 + 40], fill="#EF4444")
-  d3.ellipse([x0 + 52, y0 + 24, x0 + 68, y0 + 40], fill="#F59E0B")
-  d3.ellipse([x0 + 78, y0 + 24, x0 + 94, y0 + 40], fill="#10B981")
-  d3.text((x0 + 120, y0 + 24), "pipeline.architecture.ts  —  n8n autonomous engine", fill="#64748B", font=font_mono)
-  d3.rounded_rectangle([x1 - 175, y0 + 18, x1 - 25, y0 + 46], radius=14, fill="#0F291E", outline="#10B981", width=1)
-  d3.ellipse([x1 - 160, y0 + 29, x1 - 152, y0 + 37], fill="#10B981")
-  d3.text((x1 - 142, y0 + 25), "LIVE SYSTEM", fill="#10B981", font=font_tag)
+  d3.rounded_rectangle([70, 120, 390, 155], radius=6, fill="#064E3B", outline="#10B981", width=1)
+  d3.text((85, 128), "[ LAYER 02: COGNITION & AGENT SWARM ]", fill="#10B981", font=font_tag)
+  d3.text((70, 185), "Contextual Reasoning Core (LLM Swarm)", fill="#F8FAFC", font=font_title)
+  d3.text((70, 240), "How gpt-5.6-sol coordinates autonomous sub-agents with strict Pydantic schemas.", fill="#94A3B8", font=font_sub)
 
-  d3.rounded_rectangle([x0 + 50, y0 + 95, x0 + 290, y0 + 122], radius=6, fill="#064E3B", outline="#10B981", width=1)
-  d3.text((x0 + 62, y0 + 100), "[ SYSTEM BLUEPRINT ]", fill="#10B981", font=font_tag)
-  d3.text((x0 + 50, y0 + 135), "End-to-End Execution Topology", fill="#F8FAFC", font=font_title)
-  d3.text((x0 + 50, y0 + 190), "Deterministic event ingestion with zero-latency contextual synthesis.", fill="#94A3B8", font=font_sub)
+  # Mesh Box
+  d3.rounded_rectangle([70, 300, 1130, 680], radius=16, fill="#0D1322", outline="#1E293B", width=2)
+  d3.text((100, 325), "AGENT ORCHESTRATION TOPOLOGY", fill="#38BDF8", font=font_tag)
 
-  nodes_config = c_data.get("slide3_blueprint", {}).get("nodes") or topic_data.get("visual_nodes") or [
-      {"badge": "01 / INGESTION", "title": "Webhook Event Listener (n8n)", "code": "trigger: webhook.inbound() | validate_signature(hmac) | status: 200 OK", "meta": "Latency: 14ms   |   Payload: Unstructured Task Stream"},
-      {"badge": "02 / COGNITION", "title": "Contextual Reasoning Agent (LLM Core)", "code": "agent: parse_context() -> extract_entities() -> synthesize_response()", "meta": "Model: Claude 3.5 / GPT Core   |   Zero Hallucination Guardrails"},
-      {"badge": "03 / DISPATCH", "title": "Database Upsert & Automated Execution", "code": "postgres.upsert(record) -> slack.alert() -> email.dispatch(queue)", "meta": "State: Pipeline Completed   |   Zero Human Intervention Required"}
+  mesh_nodes = [
+      ("PLANNER AGENT", "Decomposes unstructured task into typed DAG steps", "#38BDF8"),
+      ("RESEARCHER AGENT", "Fetches internal database state & docs via pgvector", "#34D399"),
+      ("EXECUTOR AGENT", "Executes deterministic API & database mutations", "#FCD34D"),
+      ("CRITIC AGENT", "Validates output schema against Pydantic models before commit", "#C084FC")
   ]
-  node_palette = [
-      ("#38BDF8", "#082F49"),
-      ("#34D399", "#064E3B"),
-      ("#A78BFA", "#3B0764")
+  for mi, (mn, md, mc) in enumerate(mesh_nodes):
+    my0 = 370 + mi * 72
+    d3.rounded_rectangle([100, my0, 1100, my0 + 60], radius=10, fill="#11192C", outline="#1E293B", width=1)
+    d3.rounded_rectangle([115, my0 + 12, 320, my0 + 48], radius=6, fill="#080C16")
+    d3.text((130, my0 + 20), mn, fill=mc, font=font_tag)
+    d3.text((340, my0 + 20), md, fill="#E2E8F0", font=font_card_body)
+
+  cards_s3 = [
+      ("Strict Schema Guardrails", "LLMs output strictly typed JSON validated with Pydantic. Zero free-form markdown."),
+      ("Deterministic Core", "90% of business logic is pure deterministic code. LLM is strictly for parsing context."),
+      ("Parallel Fan-Out & Merge", "Sub-agents run concurrently with correlation IDs, reducing latency by 70%.")
   ]
-  cur_y = y0 + 235
-  for i, n in enumerate(nodes_config[:3]):
-    b_col, b_bg = node_palette[i % len(node_palette)]
-    nx0, ny0, nx1, ny1 = x0 + 50, cur_y, x1 - 50, cur_y + 155
-    d3.rounded_rectangle([nx0, ny0, nx1, ny1], radius=16, fill="#11192C", outline="#22304A", width=1)
-    d3.rounded_rectangle([nx0 + 24, ny0 + 18, nx0 + 175, ny0 + 44], radius=8, fill=b_bg)
-    d3.text((nx0 + 35, ny0 + 23), n.get("badge", f"0{i+1} / STEP")[:16], fill=b_col, font=font_tag)
-    d3.text((nx0 + 190, ny0 + 19), n.get("title", f"Module {i+1}")[:38], fill="#F1F5F9", font=font_card_title)
-    d3.rounded_rectangle([nx0 + 24, ny0 + 54, nx1 - 24, ny0 + 98], radius=8, fill="#080C16", outline="#1A2438", width=1)
-    d3.text((nx0 + 38, ny0 + 65), n.get("code", "")[:85], fill="#38BDF8", font=font_mono)
-    d3.text((nx0 + 26, ny0 + 115), n.get("meta", "")[:75], fill="#64748B", font=font_sub)
-    if i < 2:
-      cx = nx0 + 60
-      d3.line([(cx, ny1), (cx, ny1 + 35)], fill="#10B981", width=2)
-      d3.polygon([(cx - 5, ny1 + 25), (cx + 5, ny1 + 25), (cx, ny1 + 33)], fill="#10B981")
-    cur_y += 190
+  for idx, (head, desc) in enumerate(cards_s3):
+    cx0 = 70 + idx * 365
+    cx1 = cx0 + 345
+    d3.rounded_rectangle([cx0, 715, cx1, 1080], radius=16, fill="#0D1322", outline="#1E293B", width=2)
+    d3.rounded_rectangle([cx0 + 20, 740, cx0 + 65, 775], radius=8, fill="#064E3B")
+    d3.text((cx0 + 30, 748), f"0{idx+1}", fill="#10B981", font=font_tag)
+    d3.text((cx0 + 20, 800), head, fill="#F8FAFC", font=font_card_title)
+    wls = wrap_text(desc, font_card_body, 305, d3)
+    dy = 850
+    for wl in wls:
+      d3.text((cx0 + 20, dy), wl, fill="#94A3B8", font=font_card_body)
+      dy += 26
 
   # -------------------------------------------------------------
-  # SLIDE 4: REAL PRODUCTION METRICS
+  # SLIDE 4: LAYER 03 — POSTGRESQL AS QUEUE & STATE STORE
   # -------------------------------------------------------------
   s4, d4 = base_slide(4)
-  d4.rounded_rectangle([70, 130, 310, 162], radius=6, fill="#064E3B", outline="#10B981", width=1)
-  d4.text((85, 137), "[ PRODUCTION IMPACT ]", fill="#10B981", font=font_tag)
-  d4.text((70, 195), "Real Performance & ROI Metrics", fill="#F8FAFC", font=font_title)
-  d4.text((70, 250), "Measured across 50,000+ live executions over 90 days in production.", fill="#94A3B8", font=font_sub)
+  d4.rounded_rectangle([70, 120, 360, 155], radius=6, fill="#064E3B", outline="#10B981", width=1)
+  d4.text((85, 128), "[ LAYER 03: PERSISTENCE & QUEUE ]", fill="#10B981", font=font_tag)
+  d4.text((70, 185), "PostgreSQL as Queue & State Store ($0 Extra)", fill="#F8FAFC", font=font_title)
+  d4.text((70, 240), "Why high-scale teams replace Redis/RabbitMQ with PostgreSQL SKIP LOCKED & LISTEN/NOTIFY.", fill="#94A3B8", font=font_sub)
 
-  default_stats_cards = [
-      ("80%", "Tasks Automated", "Eliminated 18h/week of routine developer maintenance"),
-      ("$0 / mo", "Added Infra Cost", "Self-hosted micro-architecture utilizing existing cloud nodes"),
-      ("< 400ms", "End-to-End Latency", "Deterministic webhook triggers with zero queue congestion")
+  # Terminal SQL Box
+  d4.rounded_rectangle([70, 300, 1130, 680], radius=16, fill="#080C16", outline="#1E293B", width=2)
+  d4.ellipse([95, 320, 107, 332], fill="#EF4444")
+  d4.ellipse([115, 320, 127, 332], fill="#F59E0B")
+  d4.ellipse([135, 320, 147, 332], fill="#10B981")
+  d4.text((165, 318), "queue_worker.sql  —  PostgreSQL ACID State Store", fill="#64748B", font=font_mono)
+  d4.rounded_rectangle([920, 312, 1105, 340], radius=6, fill="#064E3B")
+  d4.text((935, 318), "ACID COMPLIANT & DURABLE", fill="#34D399", font=font_tag)
+
+  sql_lines = [
+      ("-- Atomic task claim without race conditions or locks:", "#64748B"),
+      ("SELECT id, payload FROM tasks", "#38BDF8"),
+      ("WHERE status = 'ready'", "#F8FAFC"),
+      ("ORDER BY priority DESC, created_at ASC", "#F8FAFC"),
+      ("FOR UPDATE SKIP LOCKED LIMIT 1;", "#FCD34D"),
+      ("", "#F8FAFC"),
+      ("-- Reactive sub-40ms notification (Zero CPU polling):", "#64748B"),
+      ("PERFORM pg_notify('task_events', json_build_object('id', id)::text);", "#34D399")
   ]
-  provided_stats = c_data.get("slide4_stats") or topic_data.get("visual_stats")
-  if provided_stats and isinstance(provided_stats, list):
-    stats_to_render = []
-    for s in provided_stats[:3]:
-      v = s.get("val", "") if isinstance(s, dict) else s[0]
-      l = s.get("lbl", "") if isinstance(s, dict) else s[1]
-      stats_to_render.append((v, l, "Validated in production environment"))
-  else:
-    stats_to_render = default_stats_cards
+  sy = 370
+  for sl, col in sql_lines:
+    d4.text((100, sy), sl, fill=col, font=font_mono)
+    sy += 35
 
-  col_w = (1130 - 70 - 40) / 3
-  for j, (val, lbl, sub_desc) in enumerate(stats_to_render[:3]):
-    cx0 = 70 + j * (col_w + 20)
-    cx1 = cx0 + col_w
-    d4.rounded_rectangle([cx0, 320, cx1, 550], radius=18, fill="#0D1322", outline="#1E293B", width=2)
-    d4.text((cx0 + 24, 345), str(val)[:12], fill="#10B981", font=font_stat_val)
-    d4.text((cx0 + 24, 405), str(lbl)[:24], fill="#F8FAFC", font=font_card_title)
-    w_lines = wrap_text(str(sub_desc), font_card_body, col_w - 48, d4)
-    dy = 450
-    for wl in w_lines[:3]:
-      d4.text((cx0 + 24, dy), wl, fill="#94A3B8", font=font_card_body)
-      dy += 26
-
-  d4.rounded_rectangle([70, 590, 1130, 1050], radius=18, fill="#0D1322", outline="#1E293B", width=2)
-  d4.text((100, 625), "WHY THIS ARCHITECTURE SCALES RELIABLY:", fill="#10B981", font=font_tag)
-
-  default_takeaways_s4 = [
-      ("Deterministic Code Handles 90% of Business Logic", "LLMs are reserved strictly for unstructured context parsing and entity synthesis. All validation, routing, and database writes are 100% deterministic."),
-      ("Stateless Queue Prevents Memory Leaks & Hangs", "Each trigger runs as an isolated ephemeral job. Failed executions fail fast without blocking downstream events, backed by automatic PostgreSQL dead-letter retries."),
-      ("Zero Expensive SaaS Middleware Required", "By replacing bloated cloud middleware with lightweight n8n workflows and Python scripts, monthly operating overhead drops to practically zero.")
+  cards_s4 = [
+      ("FOR UPDATE SKIP LOCKED", "Allows 20+ concurrent worker processes to pull jobs without deadlocks or duplication."),
+      ("PG LISTEN/NOTIFY", "Wakes up workers in < 40ms upon new webhooks without wasteful polling loops."),
+      ("Dead Letter Quarantine", "Auto-moves poison pill tasks to a dead-letter table after 3 exponential backoffs.")
   ]
-  takeaways_s4 = c_data.get("slide4_takeaways") or default_takeaways_s4
-  ty = 680
-  for item in takeaways_s4[:3]:
-    head = item.get("title", "") if isinstance(item, dict) else item[0]
-    body = item.get("desc", "") if isinstance(item, dict) else item[1]
-    d4.text((100, ty), f"•  {head[:48]}", fill="#F8FAFC", font=font_card_title)
-    w_lines = wrap_text(body, font_card_body, 980, d4)
-    dy = ty + 35
-    for wl in w_lines[:2]:
-      d4.text((125, dy), wl, fill="#94A3B8", font=font_card_body)
+  for idx, (head, desc) in enumerate(cards_s4):
+    cx0 = 70 + idx * 365
+    cx1 = cx0 + 345
+    d4.rounded_rectangle([cx0, 715, cx1, 1080], radius=16, fill="#0D1322", outline="#1E293B", width=2)
+    d4.rounded_rectangle([cx0 + 20, 740, cx0 + 65, 775], radius=8, fill="#064E3B")
+    d4.text((cx0 + 30, 748), f"0{idx+1}", fill="#10B981", font=font_tag)
+    d4.text((cx0 + 20, 800), head, fill="#F8FAFC", font=font_card_title)
+    wls = wrap_text(desc, font_card_body, 305, d4)
+    dy = 850
+    for wl in wls:
+      d4.text((cx0 + 20, dy), wl, fill="#94A3B8", font=font_card_body)
       dy += 26
-    ty += 115
 
   # -------------------------------------------------------------
-  # SLIDE 5: STRATEGIC TAKEAWAYS & AUTHOR CARD
+  # SLIDE 5: PRODUCTION PLAYBOOK & CLIENT ACQUISITION
   # -------------------------------------------------------------
   s5, d5 = base_slide(5)
-  d5.rounded_rectangle([70, 130, 270, 162], radius=6, fill="#064E3B", outline="#10B981", width=1)
-  d5.text((85, 137), "[ KEY TAKEAWAYS ]", fill="#10B981", font=font_tag)
-  d5.text((70, 195), "The Production Playbook", fill="#F8FAFC", font=font_title)
-  d5.text((70, 250), "3 rules to follow when deploying autonomous workflow systems.", fill="#94A3B8", font=font_sub)
+  d5.rounded_rectangle([70, 120, 310, 155], radius=6, fill="#064E3B", outline="#10B981", width=1)
+  d5.text((85, 128), "[ PRODUCTION PLAYBOOK ]", fill="#10B981", font=font_tag)
+  d5.text((70, 185), "The Resilient Architecture Playbook", fill="#F8FAFC", font=font_title)
+  d5.text((70, 240), "3 production principles & how we build autonomous workflows for tech companies.", fill="#94A3B8", font=font_sub)
 
-  default_summary_points = [
-      ("01", "Single Responsibility Principle", "Never build a monolithic agent. Break workflows into isolated, single-task micro-nodes with strict I/O validation."),
-      ("02", "Fail Fast With Fallbacks", "Always implement deterministic retry rules and automated notifications for anomalous inputs to guarantee 99.9% uptime."),
-      ("03", "Continuous Telemetry & Logging", "Store every execution payload in PostgreSQL to continuously audit latency, model cost, and workflow drift over time.")
+  rules = [
+      ("01", "Single Responsibility Nodes", "Never build a monolithic agent. Isolate each step into a micro-node with strict typed validation."),
+      ("02", "Fail Fast With Fallbacks", "Always implement deterministic retry rules and dead-letter queues to guarantee 99.9% uptime."),
+      ("03", "Complete PostgreSQL Observability", "Log every raw webhook, prompt, and execution payload to audit cost, latency, and drift.")
   ]
-  summary_points = c_data.get("slide5_takeaways") or default_summary_points
-  for idx, item in enumerate(summary_points[:3]):
-    if isinstance(item, dict):
-      num = item.get("num", f"0{idx+1}")
-      title = item.get("title", "")
-      desc = item.get("desc", "")
-    else:
-      num, title, desc = item[0], item[1], item[2]
-    py0 = 310 + idx * 170
-    py1 = py0 + 145
-    d5.rounded_rectangle([70, py0, 1130, py1], radius=18, fill="#0D1322", outline="#1E293B", width=2)
-    d5.rounded_rectangle([100, py0 + 25, 160, py0 + 75], radius=10, fill="#064E3B")
-    d5.text((115, py0 + 38), str(num), fill="#10B981", font=font_tag)
-    d5.text((180, py0 + 25), str(title)[:48], fill="#F8FAFC", font=font_card_title)
-    w_lines = wrap_text(desc, font_card_body, 900, d5)
-    dy = py0 + 65
-    for wl in w_lines[:2]:
-      d5.text((180, dy), wl, fill="#94A3B8", font=font_card_body)
+  for idx, (num, title, desc) in enumerate(rules):
+    ry0 = 300 + idx * 160
+    ry1 = ry0 + 135
+    d5.rounded_rectangle([70, ry0, 1130, ry1], radius=16, fill="#0D1322", outline="#1E293B", width=2)
+    d5.rounded_rectangle([100, ry0 + 25, 155, ry0 + 75], radius=10, fill="#064E3B")
+    d5.text((115, ry0 + 38), num, fill="#10B981", font=font_tag)
+    d5.text((175, ry0 + 25), title, fill="#F8FAFC", font=font_card_title)
+    wls = wrap_text(desc, font_card_body, 920, d5)
+    dy = ry0 + 65
+    for wl in wls[:2]:
+      d5.text((175, dy), wl, fill="#94A3B8", font=font_card_body)
       dy += 26
 
-  # Bottom Author & Discussion Card
-  d5.rounded_rectangle([70, 840, 1130, 1060], radius=18, fill="#11192C", outline="#38BDF8", width=2)
-  d5.text((100, 868), "AUTHOR & SYSTEMS ARCHITECT", fill="#38BDF8", font=font_tag)
-  d5.text((100, 905), "Mark Dudov  //  AI & Workflow Automations Studio", fill="#F8FAFC", font=font_card_title)
-  d5.text((100, 945), "Designing resilient, zero-cost AI agents and workflow automations that save founders 15-20h/wk.", fill="#94A3B8", font=font_card_body)
-  d5.rounded_rectangle([100, 990, 1100, 1035], radius=8, fill="#080C16", outline="#1E293B", width=1)
-  cta_text = c_data.get("slide5_cta") or "What repetitive task is slowing your team down the most? Drop your thoughts below."
-  d5.text((115, 1002), f"CTA: {cta_text[:95]}", fill="#10B981", font=font_mono)
+  # Inbound Client Acquisition Card
+  d5.rounded_rectangle([70, 805, 1130, 1080], radius=18, fill="#11192C", outline="#38BDF8", width=2)
+  d5.text((100, 835), "AUTHOR & SYSTEMS ARCHITECT", fill="#38BDF8", font=font_tag)
+  d5.text((100, 870), "Mark Dudov  //  AI & Workflow Automations Studio", fill="#F8FAFC", font=font_card_title)
+  d5.text((100, 910), "We design and deploy zero-cost, enterprise-grade AI agents and automation systems that save companies 15-20+ hours per week.", fill="#94A3B8", font=font_card_body)
+  d5.rounded_rectangle([100, 960, 1100, 1045], radius=10, fill="#080C16", outline="#10B981", width=1)
+  d5.text((120, 978), "INBOUND LEAD TRIGGER / BLUEPRINT ACCESS:", fill="#10B981", font=font_tag)
+  d5.text((120, 1005), "Comment 'ARCHITECTURE' or send a DM for the complete n8n JSON workflow & Postgres schema.", fill="#F8FAFC", font=font_card_body)
 
   # Save Multi-page PDF
   media_dir = get_media_dir()
@@ -1444,7 +1439,16 @@ CORE WRITING PRINCIPLES:
 5. ZERO Links in the Post Body:
    - LinkedIn algorithm severely penalizes reach for posts containing external URLs. Never include http/https links in the main text. Refer to tools, repos, or benchmarks by name.
 6. Hashtags: Exactly 3 to 4 hyper-relevant technical hashtags at the very bottom (e.g. #SystemDesign #SoftwareEngineering #GenerativeAI).
-7. Tone: Pragmatic, authoritative, developer-to-developer, zero corporate fluff, zero cringe."""
+7. Tone: Pragmatic, authoritative, developer-to-developer, zero corporate fluff, zero cringe.
+8. Client Acquisition & Inbound Lead Trigger (Crucial for Business Monetization):
+   - Always establish Mark Dudov as the premier AI & Automation Systems Architect for high-growth tech companies and founders.
+   - Emphasize quantifiable ROI (e.g., "$0 cloud infrastructure", "cuts 18h/week of routine developer ops", "sub-400ms latency", "zero race conditions").
+   - Frictionless Inbound Lead Trigger (Comment Magnet):
+     Conclude the post with an irresistible 2-step comment offer to attract warm inbound clients:
+     "💬 Want the complete production blueprint (n8n JSON workflow + PostgreSQL schema & queries) for this architecture? Comment 'ARCHITECTURE' or 'BLUEPRINT' below and I'll send it directly to your DMs."
+   - Subtle Commercial Pitch (P.S.):
+     "P.S. We build and deploy custom autonomous agent pipelines and workflow automations for tech companies and fast-growing founders. If your team is spending 15+ hours a week on repetitive engineering operations, DM me 'OPS' for a 15-minute architecture audit."
+"""
 
   target_visual_format = pillar.get("format", "infographic") if with_visual else "none"
 
@@ -1829,31 +1833,34 @@ def execute_publish_job():
   post_format = "text_only"
   media_title = post_data.get("visual_title") or post_data.get("topic") or "Technical Architecture Guide"
 
-  target_format = pillar.get("format", "infographic") if should_visual else "text_only"
-  if trending_topic and trending_topic.get("force_flare"):
-    target_format = "infographic"
+  target_format = pillar.get("format", "carousel") if should_visual else "text_only"
+  if trending_topic and trending_topic.get("force_format"):
+    target_format = trending_topic["force_format"]
+  elif memory.get("recommended_format"):
+    target_format = memory.get("recommended_format")
 
   if should_visual and post_data.get("generate_visual"):
-    if target_format == "carousel" and post_data.get("visual_format") != "infographic":
-      log("📑 Target format is CAROUSEL. Generating 5-slide PDF deck...")
-      pdf_path = generate_carousel_deck(post_data)
+    image_path = None
+    if openai_api_key:
+      log("✨ Generating architecture visual via OpenAI gpt-image-2.5-sunburst / flare...")
+      design_notes = memory.get("visual_design_notes")
+      image_path = generate_flare_architecture_diagram(
+          post_data, openai_api_key, design_notes=design_notes, api_key=api_key, model=model, base_url=base_url
+      )
+
+    if target_format == "carousel":
+      log("📑 Target format is CAROUSEL. Generating 5-slide Hybrid PDF deck with Sunburst cover...")
+      pdf_path = generate_carousel_deck(post_data, sunburst_cover_path=image_path)
       if pdf_path:
         media_urn = upload_document_to_linkedin(pdf_path, linkedin_token, author_urn)
         if media_urn:
           post_format = "carousel"
           media_path = pdf_path
         else:
-          log("⚠️ Document upload failed; falling back to single infographic card...")
+          log("⚠️ Document upload failed; falling back to single Sunburst/Flare infographic...")
 
     if not media_urn:
-      log("🎨 Generating single developer-grade architecture diagram...")
-      image_path = None
-      if openai_api_key:
-        log("✨ Generating visual via OpenAI gpt-image-2.5-flare...")
-        design_notes = memory.get("visual_design_notes")
-        image_path = generate_flare_architecture_diagram(
-            post_data, openai_api_key, design_notes=design_notes, api_key=api_key, model=model, base_url=base_url
-        )
+      log("🎨 Publishing single developer-grade architecture diagram...")
       if not image_path:
         image_path = generate_infographic_card(
             title=post_data.get("visual_title", post_data.get("topic", "AI Workflow Architecture")),
@@ -2086,8 +2093,10 @@ Format the response strictly as valid JSON:
   "optimal_posting_minute": 30,
   "timing_insights": "Detailed rationale explaining why this specific time was chosen based on the data",
   "should_generate_visual": true,
+  "recommended_format": "carousel",
   "visual_strategy_recommendation": "Detailed reason explaining why visuals are enabled or paused for tomorrow",
-  "visual_design_critique_and_notes": "Deep technical critique and notes to self-improve the next diagram to look 100% human-crafted"
+  "visual_design_critique_and_notes": "Deep technical critique and notes to self-improve the next diagram to look 100% human-crafted",
+  "client_acquisition_notes": "Strategic commercial directive: which operational pain points (e.g. cutting 18h/week dev ops, $0 cloud cost, self-hosted n8n) to target so business founders and CTOs reach out to hire us"
 }}"""
 
   log(f"🧠 Synthesizing performance, timing & A/B visual strategy with {model}...")
@@ -2111,6 +2120,8 @@ Format the response strictly as valid JSON:
     ins = res.get("insights", "").replace("'", "''")
     ti = res.get("timing_insights", "").replace("'", "''")
     v_notes = res.get("visual_design_critique_and_notes", "").replace("'", "''")
+    rec_fmt = res.get("recommended_format", "carousel").replace("'", "''")
+    ca_notes = res.get("client_acquisition_notes", "").replace("'", "''")
 
     opt_hour = int(res.get("optimal_posting_hour_sofia", res.get("tomorrow_posting_hour_sofia", 9)))
     opt_min = int(res.get("optimal_posting_minute", res.get("tomorrow_posting_minute", 30)))
@@ -2124,6 +2135,7 @@ Format the response strictly as valid JSON:
         "format_stats": format_stats,
         "pillar_stats": pillar_stats,
         "best_performing_pillar": best_pillar,
+        "recommended_format": rec_fmt,
         "updated_at": datetime.datetime.now().isoformat()
     }).replace("'", "''")
 
@@ -2140,12 +2152,14 @@ Format the response strictly as valid JSON:
             category, winning_hooks, low_performing_patterns, top_topics, insights,
             optimal_posting_hour, optimal_posting_minute, timing_insights,
             visual_strategy, visual_metrics, visual_design_notes,
+            recommended_format, client_acquisition_notes,
             next_scheduled_post_at, updated_at
         )
         VALUES (
             'ai_automations', '{wh}', '{lp}', '{tt}', '{ins}',
             {opt_hour}, {opt_min}, '{ti}',
             '{v_strat}', '{v_metrics_json}'::jsonb, '{v_notes}',
+            '{rec_fmt}', '{ca_notes}',
             '{target_dt_utc.strftime('%Y-%m-%d %H:%M:%S%z')}',
             NOW()
         );
@@ -2154,11 +2168,12 @@ Format the response strictly as valid JSON:
     log(
         f"🎉 Updated AI Memory! Next scheduled post ({target_day_name}) set to:"
         f" {opt_hour:02d}:{opt_min:02d} Sofia ({target_dt_utc.strftime('%H:%M')} UTC)"
-        f" on {target_date.strftime('%Y-%m-%d')}"
+        f" on {target_date.strftime('%Y-%m-%d')} (Format: {rec_fmt.upper()})"
     )
     log(f"⏱️ Timing rationale: {res.get('timing_insights')}")
-    log(f"🎨 Visual A/B Strategy: {'[ENABLED: Generating Infographic Card]' if should_vis else '[PAUSED: Audience prefers Text Only]'}")
+    log(f"🎨 Visual A/B Strategy: {'[ENABLED: ' + rec_fmt.upper() + ']' if should_vis else '[PAUSED: Audience prefers Text Only]'}")
     log(f"📋 Rationale: {res.get('visual_strategy_recommendation')}")
+    log(f"💼 Client Acquisition Focus: {ca_notes[:90]}...")
     # Also check token expiry during the daily feedback loop
     check_token_expiry_and_alert()
     return True
@@ -2403,7 +2418,23 @@ if __name__ == "__main__":
           base_url=cfg.get("base_url", "")
       )
       print(f"Result: {p}")
-  elif cmd in ["set_flare_topic", "set_sunburst_topic"]:
+  elif cmd == "test_carousel":
+    cfg = load_config()
+    test_data = {
+        "visual_title": "AI Agent Swarm & Event Architecture",
+        "visual_badge": "GPT IMAGE 2.5 SUNBURST",
+        "visual_subtitle": "Autonomous n8n workflow with zero-cost event orchestration",
+    }
+    media_dir = get_media_dir()
+    sunburst_path = None
+    if os.path.exists(media_dir):
+      files = sorted([os.path.join(media_dir, f) for f in os.listdir(media_dir) if (f.startswith("sunburst_") or f.startswith("flare_")) and f.endswith(".png")], reverse=True)
+      if files:
+        sunburst_path = files[0]
+        log(f"🖼️ Using existing diagram for Slide 1: {sunburst_path}")
+    p = generate_carousel_deck(test_data, sunburst_cover_path=sunburst_path)
+    print(f"Result: {p}")
+  elif cmd in ["set_flare_topic", "set_sunburst_topic", "set_carousel_topic"]:
     topic = {
         "title": "OpenAI GPT Image 2.5 Sunburst & Flare vs Declarative Code (Pillow/Mermaid): Can Generative AI Finally Render Production-Grade Architecture Diagrams?",
         "source": "OpenAI Official Models Benchmark & Engineering Testing",
@@ -2411,16 +2442,16 @@ if __name__ == "__main__":
         "why_relevant": "OpenAI released GPT Image 2.5 Sunburst and Flare with unprecedented typographic fidelity, micro-layout alignment, and complex DAG reasoning, challenging deterministic code-based diagram generators.",
         "core_angle": "Direct developer benchmark: AI image generation (Sunburst & Flare) vs deterministic declarative code (Pillow / Graphviz / Mermaid). Comparing text hallucination rates, spatial node alignment, latency (40s vs 14ms), and when generative models belong in automated CI/CD pipelines.",
         "visual_theme": "Modern Event-Driven Microservices & AI Agent Architecture (Ingestion, gpt-5.6-sol Cognitive Core, PostgreSQL State Engine)",
-        "force_format": "infographic",
+        "force_format": "carousel",
         "force_flare": True
     }
     set_upcoming_topic(topic)
-    print("Successfully set upcoming topic to GPT Image 2.5 Sunburst & Flare showdown!")
+    print("Successfully set upcoming topic to Hybrid Sunburst PDF Carousel showdown!")
   elif cmd == "exchange_code":
     code = sys.argv[2] if len(sys.argv) > 2 else ""
     exchange_oauth_code(code)
   else:
     print(
         "Usage: python3 linkedin_ai_engine.py"
-        " [publish|check_and_publish|feedback|check_expiry|exchange_code <code>|test_flare|set_flare_topic|set_sunburst_topic]"
+        " [publish|check_and_publish|feedback|check_expiry|exchange_code <code>|test_flare|test_carousel|set_carousel_topic|set_sunburst_topic]"
     )
