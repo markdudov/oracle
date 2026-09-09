@@ -508,54 +508,61 @@ def generate_infographic_card(title, subtitle, steps=None, badge="AI WORKFLOW AR
 
 def generate_flare_architecture_diagram(post_data, openai_api_key):
   """
-  Generates an ultra-crisp, developer-grade software architecture diagram using OpenAI gpt-image-2.5-flare.
-  Falls back gracefully if unavailable.
+  Generates an authentic, human-grade software architecture diagram using OpenAI gpt-image-2.5-flare.
+  Styled like an export from Figma by a Senior Product Designer at Stripe or Linear.
+  Zero neon glow, zero robotic clichés. Falls back gracefully if unavailable.
   """
   if not openai_api_key:
     return None
 
-  title = post_data.get("visual_title") or post_data.get("topic") or "AI System Architecture"
-  badge = post_data.get("visual_badge", "ARCHITECTURE BLUEPRINT")
-  subtitle = post_data.get("visual_subtitle", "Event-driven autonomous workflow with zero-latency telemetry")
+  title = post_data.get("visual_title") or post_data.get("topic") or "Automated System Architecture"
+  badge = post_data.get("visual_badge", "SYSTEM DESIGN")
+  subtitle = post_data.get("visual_subtitle", "From webhook ingestion to intelligent processing and database dispatch")
   nodes = post_data.get("visual_nodes") or post_data.get("visual_steps") or []
 
   node_descriptions = []
   if nodes and isinstance(nodes, list):
     for idx, node in enumerate(nodes[:3]):
       if isinstance(node, dict):
-        b = node.get("badge", f"0{idx+1} / STEP")
+        b = node.get("badge", f"0{idx+1}")
         t = node.get("title", "")
         c = node.get("code", "")
-        node_descriptions.append(f"{idx+1}. [{b}] '{t}': {c}")
+        node_descriptions.append(f"{idx+1}. Card {b}: '{t}' with code: {c}")
       elif isinstance(node, str):
         node_descriptions.append(f"{idx+1}. {node}")
 
   nodes_str = "\n".join(node_descriptions) if node_descriptions else (
-      "1. [01 / INGESTION] 'Webhook Inbound Stream': Ingest & validate HMAC signature | 200 OK\n"
-      "2. [02 / COGNITION] 'Contextual Reasoning Core': Multi-agent dispatch & schema validation\n"
-      "3. [03 / EXECUTION] 'Database Upsert & Automated Actions': PostgreSQL persistence & asynchronous queue"
+      "1. Card 01 / Ingestion: 'Event Ingestion' with realistic JSON payload block and webhook validation.\n"
+      "2. Card 02 / Logic Engine: 'Contextual AI Orchestration' showing rule validation and multi-agent routing.\n"
+      "3. Card 03 / Database: 'PostgreSQL & Dispatch' with realistic SQL upsert syntax and event queue."
   )
 
-  flare_prompt = f"""A clean, sleek, high-definition software architecture diagram and developer infographic on a deep obsidian black background (#070A12).
-Dark mode aesthetic with subtle dark slate (#151F33) grid dots.
-Main window card container (#0D1322) with a razor-sharp border (#1E293B) and macOS traffic light control dots (red, amber, green) at top left.
-Header badge: "[ {badge} ]" in glowing neon emerald (#10B981) typography.
-Main title: "{title}" in bold, crisp white modern sans-serif typography.
-Subtitle: "{subtitle}" in clear slate gray (#94A3B8).
+  flare_prompt = f"""An authentic, minimalist software architecture diagram designed by a Senior Product Designer at Stripe or Linear.
+Exported directly from Figma. High-end modern developer aesthetics.
+Canvas: Matte charcoal dark background (#0B0E14), clean and restrained, completely matte finish, zero neon glow, zero sci-fi effects.
 
-Central Architecture Flow (3 distinct connected cards with glowing neon cyan #38BDF8 and emerald #10B981 directional vectors):
+Header Area:
+- Small muted label: "SYSTEM ARCHITECTURE  •  {badge.upper()}"
+- Main title: "{title}" in clean, bold Swiss typography (Geist / Inter style, crisp white).
+- Subtitle: "{subtitle}" in muted slate gray (#8B949E).
+- Top right status pill: subtle muted green dot "● Production".
+
+Main Architecture Pipeline:
+A clean horizontal system flow with 3 distinct matte cards:
 {nodes_str}
 
-Bottom telemetry bar with key metrics:
-- Latency: < 350ms
-- Reliability: 99.9%
-- State: Autonomous Execution
+Styling Rules:
+- Matte dark slate cards (#141721) with fine 1px hairline borders (#232736).
+- Realistic code blocks (JSON, SQL, Python) with authentic, clean syntax highlighting.
+- Thin, muted slate-gray connecting lines with subtle, elegant arrowheads.
+- Subtle muted status indicators (e.g. slate green "● Live", soft blue "● Running").
+- Real technical logo or monochrome icon styling (e.g. PostgreSQL, Python, Webhooks).
 
-Style specifications:
-Ultra-sharp 2D vector diagrams, crisp legible labels, no blurry textures, no distorted text, no cartoon characters, no realistic human faces, pure developer-grade systems engineering blueprint."""
+Strictly prohibited:
+No glowing neon borders, no sci-fi brains, no 3D shiny buttons, no futuristic holograms, no clipart, no distorted text, no cartoon characters."""
 
   try:
-    log("✨ Calling OpenAI gpt-image-2.5-flare to generate architecture diagram...")
+    log("✨ Calling OpenAI gpt-image-2.5-flare with Senior Designer prompt...")
     payload = {
         "model": "gpt-image-2.5-flare",
         "prompt": flare_prompt,
