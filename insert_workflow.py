@@ -28,7 +28,7 @@ nodes = [
     },
     {
         "id": "node-3",
-        "name": "Fetch 1,200 Unverified Leads from DB",
+        "name": "Fetch 4,500 Unverified Leads from DB",
         "type": "n8n-nodes-base.code",
         "typeVersion": 2,
         "position": [480, 340],
@@ -36,13 +36,13 @@ nodes = [
             "jsCode": (
                 'return [{ json: { status: "Ready", query: "SELECT * FROM'
                 " leads_pipeline WHERE verification_status IS NULL LIMIT"
-                ' 1200;", total_in_database: 100000 } }];'
+                ' 4500;", total_in_database: 100000 } }];'
             )
         },
     },
     {
         "id": "node-4",
-        "name": "Reoon Bulk Email Verification (1,200 Batch)",
+        "name": "Reoon Bulk Email Verification (4,500 Batch)",
         "type": "n8n-nodes-base.code",
         "typeVersion": 2,
         "position": [780, 340],
@@ -50,7 +50,7 @@ nodes = [
             "jsCode": (
                 'return [{ json: { engine: "Reoon Email Verifier",'
                 ' endpoint: "/api/v1/create-bulk-verification-task/",'
-                ' daily_limit: 1200, status: "Submitted for Verification" } }];'
+                ' daily_limit: 4500, status: "Submitted for Verification" } }];'
             )
         },
     },
@@ -64,7 +64,7 @@ nodes = [
             "jsCode": """const { execSync } = require('child_process');
 let output = '';
 try {
-  output = execSync('python3 /opt/reoon_salesblink_pipeline.py', { encoding: 'utf8', timeout: 600000 });
+  output = execSync('python3 /opt/reoon_salesblink_pipeline.py', { encoding: 'utf8', timeout: 3600000 });
 } catch(err) {
   output = err.stdout || err.message;
 }
@@ -91,26 +91,26 @@ return [{ json: { success: true, log: output, executed_at: new Date().toISOStrin
 connections = {
     "Every Morning at 08:00 AM": {
         "main": [[{
-            "node": "Fetch 1,200 Unverified Leads from DB",
+            "node": "Fetch 4,500 Unverified Leads from DB",
             "type": "main",
             "index": 0,
         }]]
     },
     "When clicking Test workflow": {
         "main": [[{
-            "node": "Fetch 1,200 Unverified Leads from DB",
+            "node": "Fetch 4,500 Unverified Leads from DB",
             "type": "main",
             "index": 0,
         }]]
     },
-    "Fetch 1,200 Unverified Leads from DB": {
+    "Fetch 4,500 Unverified Leads from DB": {
         "main": [[{
-            "node": "Reoon Bulk Email Verification (1,200 Batch)",
+            "node": "Reoon Bulk Email Verification (4,500 Batch)",
             "type": "main",
             "index": 0,
         }]]
     },
-    "Reoon Bulk Email Verification (1,200 Batch)": {
+    "Reoon Bulk Email Verification (4,500 Batch)": {
         "main": [[{
             "node": "Execute Reoon & SalesBlink Automated Engine",
             "type": "main",
@@ -133,7 +133,7 @@ DELETE FROM workflow_entity WHERE id = '{wf_id}';
 INSERT INTO workflow_entity (id, name, active, nodes, connections, "versionId", "triggerCount", "nodeGroups")
 VALUES (
     '{wf_id}',
-    'Reoon Email Verification & SalesBlink Automated Sync (1,200/day)',
+    'Reoon Email Verification & SalesBlink Automated Sync (4,500/day)',
     true,
     '{json.dumps(nodes).replace("'", "''")}'::json,
     '{json.dumps(connections).replace("'", "''")}'::json,

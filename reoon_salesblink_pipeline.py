@@ -27,8 +27,8 @@ SALESBLINK_API_KEY = (
 SALESBLINK_API_URL = "https://run.salesblink.io/api/public/v1.0.0/contacts"
 POSTGRES_CONTAINER = "postgres-qk8flfhcjjhydu5hkxdplp0n"
 LOG_FILE = "/var/log/reoon_salesblink_pipeline.log"
-DEFAULT_DAILY_LIMIT = 1200
-MIN_CREDIT_THRESHOLD = 2
+DEFAULT_DAILY_LIMIT = 4500
+MIN_CREDIT_THRESHOLD = 1
 
 
 def log(msg):
@@ -126,21 +126,31 @@ def submit_reoon_bulk_task(api_key, emails):
     return res
 
 
-def poll_reoon_task_results(api_key, task_id, max_wait=900, interval=10):
+def poll_reoon_task_results(api_key, task_id, max_wait=3600, interval=10):
   url = f"https://emailverifier.reoon.com/api/v1/get-result-bulk-verification-task/?key={api_key}&task_id={task_id}"
   waited = 0
+  consecutive_errors = 0
   while waited < max_wait:
-    req = urllib.request.Request(url)
-    with urllib.request.urlopen(req, timeout=30) as resp:
-      res = json.loads(resp.read().decode("utf-8"))
-      status = str(res.get("status", "")).lower()
-      if status in ["completed", "success", "finished"]:
-        return res
-      pct = res.get("progress_percentage", 0)
-      log(
-          f"⏳ Reoon verification task {task_id} in progress: {pct}% (Waited"
-          f" {waited}s)..."
-      )
+    try:
+      req = urllib.request.Request(url)
+      with urllib.request.urlopen(req, timeout=60) as resp:
+        res = json.loads(resp.read().decode("utf-8"))
+        status = str(res.get("status", "")).lower()
+        if status in ["completed", "success", "finished"]:
+          return res
+        pct = res.get("progress_percentage", 0)
+        checked = res.get("count_checked", 0)
+        total = res.get("count_total", 0)
+        log(
+            f"⏳ Reoon verification task {task_id} in progress: {pct}% "
+            f"({checked}/{total} checked, waited {waited}s)..."
+        )
+        consecutive_errors = 0
+    except Exception as e:
+      consecutive_errors += 1
+      log(f"⚠️ Warning polling Reoon task (attempt error #{consecutive_errors}): {e}")
+      if consecutive_errors > 10:
+        raise
     time.sleep(interval)
     waited += interval
   raise TimeoutError(f"Reoon task {task_id} did not complete within {max_wait}s")
@@ -159,6 +169,35 @@ def update_lead_verification(email, status, score):
     WHERE email = '{clean_email}';
     """
   run_psql(sql)
+
+
+def batch_update_lead_verifications(verifications):
+  """Fast batch update of hundreds/thousands of leads in PostgreSQL using a single multi-row VALUES query."""
+  if not verifications:
+    return
+  chunk_size = 400
+  for i in range(0, len(verifications), chunk_size):
+    chunk = verifications[i : i + chunk_size]
+    values_rows = []
+    for email, status, score in chunk:
+      clean_email = email.replace("'", "''")
+      clean_status = status.replace("'", "''")
+      try:
+        score_val = int(score)
+      except Exception:
+        score_val = 0
+      values_rows.append(f"('{clean_email}', '{clean_status}', {score_val})")
+
+    values_sql = ",\n".join(values_rows)
+    sql = f"""
+      UPDATE leads_pipeline AS l
+      SET verification_status = v.status, reoon_score = v.score::int, verified_at = NOW()
+      FROM (VALUES
+        {values_sql}
+      ) AS v(email, status, score)
+      WHERE l.email = v.email;
+    """
+    run_psql(sql)
 
 
 def push_to_salesblink(contacts):
@@ -255,7 +294,7 @@ def sync_pending_safe_leads_to_salesblink():
 def process_single_batch(api_key, batch_size):
   leads = fetch_unverified_leads(batch_size)
   if not leads:
-    log("🎉 All 100,000 leads in the pipeline have already been verified!")
+    log("🎉 All leads in the pipeline have already been verified!")
     return {"status": "all_completed", "verified": 0, "safe": 0}
 
   log(f"📋 Fetched {len(leads)} unverified leads from PostgreSQL.")
@@ -293,12 +332,16 @@ def process_single_batch(api_key, batch_size):
   else:
     items = []
 
+  verifications_to_save = []
+  processed_emails = set()
+
   for email, res in items:
     if not email:
       continue
     status = str(res.get("status", "unknown")).lower()
     score = res.get("overall_score") or res.get("score") or 0
-    update_lead_verification(email, status, score)
+    verifications_to_save.append((email, status, score))
+    processed_emails.add(email)
     verified_count += 1
 
     if status == "safe":
@@ -326,6 +369,16 @@ def process_single_batch(api_key, batch_size):
       disposable_count += 1
     elif status == "catch_all":
       catch_all_count += 1
+
+  # Handle any emails rejected by Reoon syntax filter that were omitted from results
+  missing_emails = [e for e in emails if e not in processed_emails]
+  if missing_emails:
+    log(f"⚠️ {len(missing_emails)} emails omitted from results (rejected syntax/format). Marking as rejected.")
+    for e in missing_emails:
+      verifications_to_save.append((e, "rejected_by_verifier", 0))
+
+  log(f"💾 Updating {len(verifications_to_save)} verification results in PostgreSQL...")
+  batch_update_lead_verifications(verifications_to_save)
 
   log(
       f"📊 Verification Summary: Total: {verified_count} | Safe: {safe_count} |"
@@ -359,7 +412,7 @@ def run_pipeline():
   log("==================================================")
   log(
       "🚀 Starting Multi-Pass Auto-Drain Reoon Verification & SalesBlink"
-      " Pipeline..."
+      " Pipeline (4,500/day)..."
   )
 
   api_key = get_reoon_api_key()
@@ -371,7 +424,7 @@ def run_pipeline():
     sys.exit(1)
 
   pass_num = 1
-  max_passes = 5
+  max_passes = 10
   total_verified_all_passes = 0
   total_safe_all_passes = 0
 
@@ -380,33 +433,43 @@ def run_pipeline():
     if available_credits < MIN_CREDIT_THRESHOLD:
       log(
           f"✨ Only {available_credits} credits remaining"
-          f" (< {MIN_CREDIT_THRESHOLD}). Daily credits fully drained!"
+          f" (< {MIN_CREDIT_THRESHOLD}). Daily credits fully drained to ZERO!"
       )
       break
 
     batch_size = min(available_credits, DEFAULT_DAILY_LIMIT)
     log(
         f"🎯 [Pass {pass_num}] Target verification batch size: {batch_size}"
-        " emails."
+        f" emails (Available Daily Credits: {available_credits})."
     )
 
     res = process_single_batch(api_key, batch_size)
     if res.get("status") == "all_completed":
       break
 
+    if res.get("verified", 0) == 0 and res.get("status") != "success":
+      log("⚠️ No leads were verified in this pass. Stopping to prevent loop.")
+      break
+
     total_verified_all_passes += res.get("verified", 0)
     total_safe_all_passes += res.get("safe", 0)
     pass_num += 1
-    time.sleep(2)
+    time.sleep(3)
 
   # Final safety check: sync any pending verified safe leads
   sync_pending_safe_leads_to_salesblink()
 
-  log("🏁 Pipeline run completed successfully!")
+  final_credits = get_remaining_daily_credits(api_key)
+  log(
+      f"🏁 Pipeline run completed successfully! Total Verified:"
+      f" {total_verified_all_passes} | Total Safe: {total_safe_all_passes} |"
+      f" Remaining Daily Credits: {final_credits}"
+  )
   return {
       "status": "success",
       "total_verified": total_verified_all_passes,
       "total_safe": total_safe_all_passes,
+      "final_daily_credits": final_credits,
   }
 
 
