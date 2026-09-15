@@ -98,3 +98,45 @@ sudo resize2fs /dev/sda1
 # 3. Verify expanded storage
 df -h
 ```
+
+---
+
+## 🔄 Automated Zero-Downtime Monthly System & Docker Updates
+
+The server is equipped with an intelligent, self-healing auto-updater (`/usr/local/bin/docker-system-auto-update.sh`) managed via a systemd timer (`docker-system-auto-update.timer`).
+
+### 🛡️ Key Features & Safeguards
+1. **Live-Restore Enabled**: Docker daemon updates run with `"live-restore": true`, keeping all 13 production containers (Twenty CRM, Coolify, n8n, PostgreSQL, Redis) running during daemon updates without restarts.
+2. **Pre-Flight Safety Checks**:
+   - Requires $\ge 3$ GB free disk space on root `/`.
+   - Requires 1-minute CPU load average $< 2.5$.
+   - Verifies 0 running workflows in n8n PostgreSQL database before applying any package changes.
+   - Takes a snapshot of all active containers.
+3. **Automated Non-Interactive Upgrades**:
+   - Updates package indices and applies Docker CE + Ubuntu system updates safely (`--force-confdef --force-confold`).
+   - Cleans unused orphaned dependencies with `apt autoremove` and `apt clean`.
+4. **Post-Update Multi-Tier Health Checks**:
+   - Verifies Docker socket responsiveness.
+   - Verifies all snapshot containers are still running (with auto-healing `docker start` if any container stopped).
+   - HTTP Health check for Twenty CRM (`https://crm.markdudov.com/healthz` $\to$ 200 OK).
+   - HTTP Health check for n8n (`https://n8n.markdudov.com/healthz` $\to$ 200 OK).
+   - HTTP Health check for Coolify (`http://localhost:8000` $\to$ 200/302 OK).
+5. **Logging & Rotation**:
+   - Structured logs with timestamps in `/var/log/docker_auto_update.log`.
+   - Monthly logrotate configuration (`/etc/logrotate.d/docker-system-auto-update`) keeping 12 months of logs.
+
+### 📅 Schedule & Verification
+- **Schedule**: `*-*-01 03:30:00` (Every 1st of the month at 03:30 AM).
+- **Manual Trigger**:
+  ```bash
+  sudo /usr/local/bin/docker-system-auto-update.sh
+  ```
+- **Check Timer Status**:
+  ```bash
+  sudo systemctl list-timers docker-system-auto-update.timer
+  ```
+- **Inspect Logs**:
+  ```bash
+  tail -n 50 /var/log/docker_auto_update.log
+  ```
+

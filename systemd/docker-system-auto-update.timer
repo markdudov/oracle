@@ -1,0 +1,11 @@
+[Unit]
+Description=Monthly Trigger for Docker and System Package Updates
+After=time-sync.target
+
+[Timer]
+OnCalendar=*-*-01 03:30:00
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target
