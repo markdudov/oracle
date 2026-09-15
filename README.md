@@ -55,12 +55,17 @@ This guarantees 1:1 mathematical parity with `htop`, `free -m`, and official Ora
 
 ---
 
-### 📥 1-Line Installation / Update
+### 📥 Installation / Update
 
-To install or update `server-history` on any Ubuntu instance:
+To deploy or update `server-history` on the Oracle VM from your local machine:
 
 ```bash
-sudo curl -sSL https://raw.githubusercontent.com/markdudov/oracle/main/server_history.py -o /usr/local/bin/server-history && sudo chmod +x /usr/local/bin/server-history
+scp server_history.py oracle:/tmp/server-history && ssh oracle "sudo mv /tmp/server-history /usr/local/bin/server-history && sudo chmod +x /usr/local/bin/server-history"
+```
+
+Or if cloned directly on the server:
+```bash
+sudo cp server_history.py /usr/local/bin/server-history && sudo chmod +x /usr/local/bin/server-history
 ```
 
 ---
