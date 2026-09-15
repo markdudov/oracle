@@ -26,14 +26,10 @@ ssh -i ~/.ssh/id_ed25519_oracle ubuntu@<YOUR_SERVER_IP>
 
 ## 📊 Real-Time & Historical Server Load Analyzer (`server-history`)
 
-The repository includes `server_history.py` (installed globally as `server-history`), a CLI tool for inspecting real-time and historical CPU and RAM utilization directly from the terminal.
+The server monitoring is managed via the standalone open-source tool [**`server-history`**](https://github.com/markdudov/server-history), which tracks real-time and historical CPU and RAM utilization directly from the terminal.
 
 ### 🎯 Accurate Modern Memory Standard
-Unlike legacy `sar` reporting which omitted critical shared buffers (such as PostgreSQL shared buffers and Docker IPC memory), `server-history` calculates actual memory utilization based on the modern Linux kernel `MemAvailable` standard:
-
-$$\text{RAM Used \%} = 100\% - \left(\frac{\text{MemAvailable}}{\text{MemTotal}} \times 100\right)$$
-
-This guarantees 1:1 mathematical parity with `htop`, `free -m`, and official Oracle Cloud Infrastructure (OCI) Monitoring Console metrics.
+`server-history` calculates actual memory utilization based on the modern Linux kernel `MemAvailable` standard ($100 - \frac{\text{MemAvailable}}{\text{MemTotal}} \times 100$), ensuring 100% mathematical parity with `htop`, `free -m`, and official Oracle Cloud Infrastructure (OCI) Monitoring Console metrics.
 
 ---
 
@@ -55,17 +51,12 @@ This guarantees 1:1 mathematical parity with `htop`, `free -m`, and official Ora
 
 ---
 
-### 📥 Installation / Update
+### 📥 1-Line Installation / Update
 
-To deploy or update `server-history` on the Oracle VM from your local machine:
+To install or update `server-history` directly from its repository:
 
 ```bash
-scp server_history.py oracle:/tmp/server-history && ssh oracle "sudo mv /tmp/server-history /usr/local/bin/server-history && sudo chmod +x /usr/local/bin/server-history"
-```
-
-Or if cloned directly on the server:
-```bash
-sudo cp server_history.py /usr/local/bin/server-history && sudo chmod +x /usr/local/bin/server-history
+curl -sSL https://raw.githubusercontent.com/markdudov/server-history/main/install_server_history.sh | sudo bash
 ```
 
 ---
