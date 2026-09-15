@@ -1,6 +1,6 @@
 # 🚀 Oracle Cloud Always Free VM Instance (Frankfurt Region)
 
-Complete toolkit, automation scripts, and management guides for creating, maintaining, and protecting an **Always Free ARM Virtual Machine** (`VM.Standard.A1.Flex`) on Oracle Cloud Infrastructure (OCI) in the Frankfurt region (`eu-frankfurt-1`).
+Complete toolkit, automation scripts, and management guides for creating, maintaining, monitoring, and protecting an **Always Free ARM Virtual Machine** (`VM.Standard.A1.Flex`) on Oracle Cloud Infrastructure (OCI) in the Frankfurt region (`eu-frankfurt-1`).
 
 ---
 
@@ -11,10 +11,9 @@ Complete toolkit, automation scripts, and management guides for creating, mainta
 | **Instance Name** | `oracle-arm-instance` |
 | **Status** | 🟢 `RUNNING` |
 | **Region & AD** | Frankfurt (`YsKy:EU-FRANKFURT-1-AD-3`) |
-| **Processors (OCPU)** | **4.0 OCPU** (Ampere Altra ARM A1) |
-| **Memory (RAM)** | **24.0 GB RAM** |
+| **Processors (OCPU)** | **2.0 OCPU** (Ampere Altra ARM A1) |
+| **Memory (RAM)** | **12.0 GB RAM** |
 | **Storage (NVMe/SSD)** | **200.0 GB** |
-| **Public IP Address** | 🔒 `<YOUR_RESERVED_STATIC_IP>` |
 | **Operating System** | Canonical Ubuntu 24.04 LTS (`aarch64`) |
 
 ### 🔑 SSH Connection
@@ -25,97 +24,66 @@ ssh -i ~/.ssh/id_ed25519_oracle ubuntu@<YOUR_SERVER_IP>
 
 ---
 
-## 🛡️ Anti-Idle Protection (Preventing Oracle Reclaim)
+## 📊 Real-Time & Historical Server Load Analyzer (`server-history`)
 
-According to Oracle Cloud's Always Free policy, instances are considered idle and eligible for reclamation if CPU, RAM, or network utilization stays below **20%** over a consecutive 7-day period.
+The repository includes `server_history.py` (installed globally as `server-history`), a CLI tool for inspecting real-time and historical CPU and RAM utilization directly from the terminal.
 
-To keep your machine active while you decide what projects to deploy, use the **Anti-Idle Keep-Alive Service**. It maintains **~5.5 GB RAM (~24% of 24 GB)** and a light continuous CPU pulse without overheating the server.
+### 🎯 Accurate Modern Memory Standard
+Unlike legacy `sar` reporting which omitted critical shared buffers (such as PostgreSQL shared buffers and Docker IPC memory), `server-history` calculates actual memory utilization based on the modern Linux kernel `MemAvailable` standard:
 
-> **💡 Best Practice - Script Location (`/opt/` Directory):**  
-> In standard Linux filesystem architecture (FHS), standalone system scripts and background daemons should always be placed in `/opt/` (e.g. `/opt/oracle_keepalive.py`).  
-> This keeps your user home directory (`/home/ubuntu`) completely clean for your actual projects, prevents accidental file deletion, and allows systemd to access the script on boot prior to user login.
+$$\text{RAM Used \%} = 100\% - \left(\frac{\text{MemAvailable}}{\text{MemTotal}} \times 100\right)$$
+
+This guarantees 1:1 mathematical parity with `htop`, `free -m`, and official Oracle Cloud Infrastructure (OCI) Monitoring Console metrics.
 
 ---
 
-### 📋 Option 1: Quick Install (Copy & Paste 1 Command)
+### 🚀 CLI Usage & Commands
 
-Connect to your instance via SSH:
+| Command | Description |
+| :--- | :--- |
+| `server-history` | Shows today's hourly load breakdown (`00:00`, `01:00`...) |
+| `server-history 1m` | Shows the last 60 minutes with **1-minute resolution** |
+| `server-history 5m` | Shows today with **5-minute intervals** |
+| `server-history 10m` | Shows today with **10-minute intervals** |
+| `server-history 15:00` | Shows 1-minute breakdown specifically for hour `15:00 - 15:59` |
+| `server-history yesterday` | Shows yesterday's full hourly load |
+| `server-history yesterday 10m` | Shows yesterday's load with 10-minute intervals |
+| `server-history 3 10m` | Shows load from 3 days ago with 10-minute intervals |
+| `server-history 2026-09-10` | Shows load for a specific date (`YYYY-MM-DD`) |
+| `server-history month` | Shows daily averages and total monthly average |
+| `server-history 1m all` | Shows the entire 24-hour day in 1-minute resolution |
+
+---
+
+### 📥 1-Line Installation / Update
+
+To install or update `server-history` on any Ubuntu instance:
+
 ```bash
-ssh -i ~/.ssh/id_ed25519_oracle ubuntu@<YOUR_SERVER_IP>
-```
-
-Paste this entire block into your terminal:
-
-```bash
-sudo bash -c 'cat << "EOF" > /opt/oracle_keepalive.py
-#!/usr/bin/env python3
-import time
-import math
-
-# Allocate 5.5 GB RAM (24% of 24 GB)
-MEMORY_GB = 5.5
-size_bytes = int(MEMORY_GB * 1024 * 1024 * 1024)
-mem_buffer = bytearray(size_bytes)
-for i in range(0, size_bytes, 4096 * 1024):
-    mem_buffer[i] = 1
-
-while True:
-    start_time = time.time()
-    while time.time() - start_time < 0.22:
-        _ = math.sqrt(123456789.0)
-    time.sleep(0.78)
-EOF
-chmod +x /opt/oracle_keepalive.py
-
-cat << "EOF" > /etc/systemd/system/oracle-keepalive.service
-[Unit]
-Description=Oracle Always Free Anti-Idle Keep Alive Service
-After=network.target
-
-[Service]
-Type=simple
-User=root
-ExecStart=/usr/bin/python3 /opt/oracle_keepalive.py
-Restart=always
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
-EOF
-
-systemctl daemon-reload
-systemctl enable --now oracle-keepalive.service
-'
+sudo curl -sSL https://raw.githubusercontent.com/markdudov/oracle/main/server_history.py -o /usr/local/bin/server-history && sudo chmod +x /usr/local/bin/server-history
 ```
 
 ---
 
-### 📋 Option 2: 1-Line Remote Execution via GitHub
+## 🛡️ Anti-Idle Protection & Production Status
 
-If you ever reinstall your server from scratch, simply run this one-liner in your terminal:
+According to Oracle Cloud's Always Free policy, instances are eligible for reclamation if CPU, RAM, and network utilization all remain below **20%** over a continuous 7-day period.
+
+### 🟢 Production Status: Active Workloads (Keep-Alive Retired)
+With active production services running on the machine:
+- **Coolify & Traefik Reverse Proxy**
+- **Twenty CRM Stack** (Web, Worker, PostgreSQL 16, Redis 7)
+- **n8n Automation Engine** (Core, Task Runners, PostgreSQL)
+- **Email Validation & Sync Pipelines**
+
+The server maintains a natural baseline of **~28-30% RAM (~3.4 GB)** and continuous network/CPU activity. Therefore, artificial load generators (`oracle_keepalive.py`) have been **safely retired and removed**, freeing over 3 GB of RAM and 22% CPU back to actual workloads.
+
+### 📋 Legacy Setup (Only for Fresh/Blank Instances)
+If the server is ever wiped and left completely empty, the lightweight anti-idle service can be re-installed using:
 
 ```bash
 curl -sSL https://raw.githubusercontent.com/markdudov/oracle/main/anti_idle_setup.sh | sudo bash
 ```
-
----
-
-### 🔍 Useful Management Commands
-
-- **Check Service Status:**
-  ```bash
-  sudo systemctl status oracle-keepalive.service
-  ```
-
-- **Verify Memory Allocation:**
-  ```bash
-  free -h
-  ```
-
-- **Stop / Disable Protection (when deploying your actual apps):**
-  ```bash
-  sudo systemctl disable --now oracle-keepalive.service
-  ```
 
 ---
 
