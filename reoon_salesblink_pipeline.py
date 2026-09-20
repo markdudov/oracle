@@ -42,18 +42,55 @@ def log(msg):
     pass
 
 
-def get_reoon_api_key():
+def get_reoon_accounts():
+  """Loads Reoon accounts from /etc/reoon_config.json or REOON_API_KEY env.
+
+  Supports:
+    - {"reoon_accounts": [{"name": "...", "api_key": "..."}, ...]}
+    - {"reoon_api_keys": ["key1", "key2", ...]}
+    - {"reoon_api_key": "key1"} (legacy single key)
+  """
+  accounts = []
   if os.path.exists(CONFIG_FILE):
     try:
       with open(CONFIG_FILE, "r") as f:
         data = json.load(f)
-        return data.get("reoon_api_key", "").strip()
-    except Exception:
-      pass
-  env_key = os.environ.get("REOON_API_KEY", "").strip()
-  if env_key:
-    return env_key
-  return ""
+        if "reoon_accounts" in data and isinstance(data["reoon_accounts"], list):
+          for item in data["reoon_accounts"]:
+            if isinstance(item, dict) and item.get("api_key"):
+              accounts.append({
+                  "name": item.get("name", f"Account {len(accounts)+1}"),
+                  "api_key": item.get("api_key").strip(),
+              })
+        elif "reoon_api_keys" in data and isinstance(data["reoon_api_keys"], list):
+          for i, key in enumerate(data["reoon_api_keys"]):
+            if key:
+              accounts.append({
+                  "name": f"Account {i+1}",
+                  "api_key": str(key).strip(),
+              })
+        elif "reoon_api_key" in data and data["reoon_api_key"]:
+          accounts.append({
+              "name": "Default Account",
+              "api_key": data["reoon_api_key"].strip(),
+          })
+    except Exception as e:
+      log(f"⚠️ Error reading config file {CONFIG_FILE}: {e}")
+
+  if not accounts:
+    env_key = os.environ.get("REOON_API_KEY", "").strip()
+    if env_key:
+      accounts.append({
+          "name": "Env Account",
+          "api_key": env_key,
+      })
+
+  return accounts
+
+
+def get_reoon_api_key():
+  accounts = get_reoon_accounts()
+  return accounts[0]["api_key"] if accounts else ""
 
 
 def get_remaining_daily_credits(api_key):
@@ -411,65 +448,105 @@ def process_single_batch(api_key, batch_size):
 def run_pipeline():
   log("==================================================")
   log(
-      "🚀 Starting Multi-Pass Auto-Drain Reoon Verification & SalesBlink"
-      " Pipeline (4,500/day)..."
+      "🚀 Starting Multi-Account Auto-Drain Reoon Verification & SalesBlink"
+      " Pipeline..."
   )
 
-  api_key = get_reoon_api_key()
-  if not api_key:
+  accounts = get_reoon_accounts()
+  if not accounts:
     log(
-        "❌ Error: Reoon API key not found in /etc/reoon_config.json or"
-        " REOON_API_KEY env."
+        "❌ Error: No valid Reoon accounts or API keys found in"
+        f" {CONFIG_FILE} or REOON_API_KEY env."
     )
     sys.exit(1)
 
-  pass_num = 1
-  max_passes = 10
-  total_verified_all_passes = 0
-  total_safe_all_passes = 0
+  log(f"📋 Loaded {len(accounts)} Reoon account(s) for verification rotation:")
+  for acc in accounts:
+    log(f"   • {acc['name']} (Key: ...{acc['api_key'][-6:]})")
 
-  while pass_num <= max_passes:
-    available_credits = get_remaining_daily_credits(api_key)
-    if available_credits < MIN_CREDIT_THRESHOLD:
+  grand_total_verified = 0
+  grand_total_safe = 0
+  grand_total_pushed = 0
+
+  for acc_idx, account in enumerate(accounts, 1):
+    acc_name = account["name"]
+    api_key = account["api_key"]
+
+    log("--------------------------------------------------")
+    log(f"🔄 [{acc_idx}/{len(accounts)}] Processing {acc_name}...")
+
+    pass_num = 1
+    max_passes = 10
+    acc_verified = 0
+    acc_safe = 0
+
+    while pass_num <= max_passes:
+      available_credits = get_remaining_daily_credits(api_key)
+      if available_credits < MIN_CREDIT_THRESHOLD:
+        log(
+            f"✨ [{acc_name}] Only {available_credits} credits remaining"
+            f" (< {MIN_CREDIT_THRESHOLD}). Daily credits fully drained to ZERO!"
+        )
+        break
+
+      batch_size = min(available_credits, DEFAULT_DAILY_LIMIT)
       log(
-          f"✨ Only {available_credits} credits remaining"
-          f" (< {MIN_CREDIT_THRESHOLD}). Daily credits fully drained to ZERO!"
+          f"🎯 [{acc_name}] [Pass {pass_num}] Target verification batch size:"
+          f" {batch_size} emails (Available Daily Credits: {available_credits})."
       )
-      break
 
-    batch_size = min(available_credits, DEFAULT_DAILY_LIMIT)
+      res = process_single_batch(api_key, batch_size)
+      if res.get("status") == "all_completed":
+        log(
+            "🎉 All leads in database are already verified! Nothing left to"
+            " process."
+        )
+        break
+
+      batch_verified = res.get("verified", 0)
+      batch_safe = res.get("safe", 0)
+
+      if batch_verified == 0 and res.get("status") != "success":
+        log(
+            f"⚠️ [{acc_name}] No leads were verified in this pass. Moving to"
+            " next account."
+        )
+        break
+
+      acc_verified += batch_verified
+      acc_safe += batch_safe
+      grand_total_pushed += res.get("pushed", 0)
+
+      pass_num += 1
+      time.sleep(3)
+
+    grand_total_verified += acc_verified
+    grand_total_safe += acc_safe
+
+    final_acc_credits = get_remaining_daily_credits(api_key)
     log(
-        f"🎯 [Pass {pass_num}] Target verification batch size: {batch_size}"
-        f" emails (Available Daily Credits: {available_credits})."
+        f"✅ [{acc_name}] Completed! Verified: {acc_verified} | Safe:"
+        f" {acc_safe} | Remaining Credits: {final_acc_credits}"
     )
 
-    res = process_single_batch(api_key, batch_size)
-    if res.get("status") == "all_completed":
-      break
-
-    if res.get("verified", 0) == 0 and res.get("status") != "success":
-      log("⚠️ No leads were verified in this pass. Stopping to prevent loop.")
-      break
-
-    total_verified_all_passes += res.get("verified", 0)
-    total_safe_all_passes += res.get("safe", 0)
-    pass_num += 1
-    time.sleep(3)
-
-  # Final safety check: sync any pending verified safe leads
+  # Final safety check: sync any pending verified safe leads across all batches
   sync_pending_safe_leads_to_salesblink()
 
-  final_credits = get_remaining_daily_credits(api_key)
+  log("==================================================")
+  log("🏁 Multi-Account Pipeline Run Completed Successfully!")
   log(
-      f"🏁 Pipeline run completed successfully! Total Verified:"
-      f" {total_verified_all_passes} | Total Safe: {total_safe_all_passes} |"
-      f" Remaining Daily Credits: {final_credits}"
+      f"📊 Grand Totals: Accounts Processed: {len(accounts)} | Total Verified:"
+      f" {grand_total_verified} | Total Safe: {grand_total_safe} | Total Synced"
+      f" to SalesBlink: {grand_total_pushed}"
   )
+  log("==================================================")
+
   return {
       "status": "success",
-      "total_verified": total_verified_all_passes,
-      "total_safe": total_safe_all_passes,
-      "final_daily_credits": final_credits,
+      "accounts_count": len(accounts),
+      "total_verified": grand_total_verified,
+      "total_safe": grand_total_safe,
+      "total_pushed": grand_total_pushed,
   }
 
 
