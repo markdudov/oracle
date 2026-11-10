@@ -4,6 +4,8 @@ import os
 import sys
 import time
 import datetime
+import configparser
+import subprocess
 import requests
 
 try:
@@ -32,19 +34,108 @@ def mark_success():
     except Exception:
         pass
 
+def parse_oci_config_text(text):
+    data = {}
+    raw = text.strip()
+    if not raw.startswith("["):
+        raw = "[DEFAULT]\n" + raw
+    try:
+        cp = configparser.ConfigParser()
+        cp.read_string(raw)
+        sec = "DEFAULT" if "DEFAULT" in cp else cp.sections()[0]
+        for k, v in cp[sec].items():
+            data[k] = v.split("#")[0].strip()
+    except Exception:
+        for line in raw.splitlines():
+            line = line.strip()
+            if "=" in line and not line.startswith("#") and not line.startswith("["):
+                k, v = line.split("=", 1)
+                data[k.strip().lower()] = v.split("#")[0].strip().strip('"').strip("'")
+    return {
+        "user_ocid": data.get("user") or data.get("user_ocid"),
+        "tenancy_ocid": data.get("tenancy") or data.get("tenancy_ocid"),
+        "fingerprint": data.get("fingerprint"),
+        "region": data.get("region"),
+        "key_file_path": data.get("key_file")
+    }
+
+def resolve_ssh_key(cfg):
+    # 1. Explicitly provided in config or env
+    if cfg.get("ssh_public_key") and "СЛОЖЕТЕ_ТУК" not in str(cfg["ssh_public_key"]):
+        return cfg["ssh_public_key"].strip(), None
+
+    # 2. Look for existing local key
+    for default_pub in ["~/.ssh/id_ed25519.pub", "~/.ssh/id_rsa.pub"]:
+        expanded = os.path.expanduser(default_pub)
+        if os.path.exists(expanded):
+            try:
+                with open(expanded, "r", encoding="utf-8") as f:
+                    content = f.read().strip()
+                    if content:
+                        log(f"Намерен съществуващ локален публичен SSH ключ: {default_pub}", "INFO")
+                        return content, None
+            except Exception:
+                pass
+
+    # 3. Auto-generate Ed25519 keypair
+    priv_key_path = "/tmp/oracle_vm_key"
+    pub_key_path = priv_key_path + ".pub"
+
+    if not os.path.exists(priv_key_path) or not os.path.exists(pub_key_path):
+        log("SSH ключ не е посочен. Автоматично генериране на нова Ed25519 двойка ключове...", "INFO")
+        try:
+            subprocess.run(
+                ["ssh-keygen", "-t", "ed25519", "-N", "", "-f", priv_key_path, "-C", "oracle-auto-generated-key"],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL
+            )
+            os.chmod(priv_key_path, 0o600)
+        except Exception as e:
+            log(f"Грешка при автоматично генериране на SSH ключ: {e}", "ERROR")
+            sys.exit(1)
+
+    with open(pub_key_path, "r", encoding="utf-8") as f:
+        pub_content = f.read().strip()
+
+    log("🎉 Автоматично генериран SSH ключ! Частният ключ е съхранен в /tmp/oracle_vm_key", "SUCCESS")
+    return pub_content, priv_key_path
+
 def load_config():
     cfg = {}
+    
+    # 1. Oracle Configuration text (OCI_CONFIG or OCI_CONFIG_PREVIEW)
+    raw_oci_config = os.getenv("OCI_CONFIG") or os.getenv("OCI_CONFIG_PREVIEW")
+    if raw_oci_config:
+        parsed = parse_oci_config_text(raw_oci_config)
+        cfg.update({k: v for k, v in parsed.items() if v})
+
+    # 2. JSON config (OCI_CONFIG_JSON)
     if os.getenv("OCI_CONFIG_JSON"):
         try:
-            cfg = json.loads(os.getenv("OCI_CONFIG_JSON"))
+            cfg.update(json.loads(os.getenv("OCI_CONFIG_JSON")))
         except Exception as e:
             log(f"Грешка при парсване на OCI_CONFIG_JSON: {e}", "ERROR")
             sys.exit(1)
+
+    # 3. Local config.json file
     elif os.path.exists(CONFIG_FILE):
         with open(CONFIG_FILE, "r", encoding="utf-8") as f:
-            cfg = json.load(f)
+            cfg.update(json.load(f))
 
-    # Support individual environment variables (easier for GitHub Secrets)
+    # 4. Standard ~/.oci/config file if exists locally
+    local_oci_cfg_path = os.path.expanduser("~/.oci/config")
+    if os.path.exists(local_oci_cfg_path) and (not cfg.get("user_ocid") or not cfg.get("fingerprint")):
+        try:
+            with open(local_oci_cfg_path, "r", encoding="utf-8") as f:
+                parsed = parse_oci_config_text(f.read())
+                for k, v in parsed.items():
+                    if not cfg.get(k) and v:
+                        cfg[k] = v
+        except Exception:
+            pass
+
+    # 5. Individual environment variables (GitHub Secrets)
     env_mappings = {
         "user_ocid": "OCI_USER_OCID",
         "tenancy_ocid": "OCI_TENANCY_OCID",
@@ -62,14 +153,17 @@ def load_config():
         if not cfg.get(key) and os.getenv(env_var):
             cfg[key] = os.getenv(env_var)
 
-    required = ["user_ocid", "tenancy_ocid", "fingerprint", "ssh_public_key"]
+    # Fallback to Frankfurt if region not specified
+    if not cfg.get("region"):
+        cfg["region"] = "eu-frankfurt-1"
+
+    required = ["user_ocid", "tenancy_ocid", "fingerprint"]
     if not os.getenv("OCI_API_KEY_PEM"):
         required.append("key_file_path")
 
     missing = [req for req in required if not cfg.get(req) or "СЛОЖЕТЕ_ТУК" in str(cfg[req])]
-    
     if missing:
-        log(f"Липсват задължителни параметри: {', '.join(missing)}! Попълнете ги в {CONFIG_FILE} или като GitHub Secrets.", "ERROR")
+        log(f"Липсват задължителни параметри: {', '.join(missing)}! Добавете OCI_CONFIG или {', '.join(missing)} като Secret.", "ERROR")
         sys.exit(1)
         
     return cfg
@@ -147,27 +241,75 @@ def get_availability_domains(identity_client, compartment_ocid, cfg):
     
     return []
 
+def auto_create_network(network_client, compartment_ocid):
+    log("Автоматично създаване на VCN и публична подмрежа в Oracle Cloud...", "INFO")
+    try:
+        # 1. Create VCN
+        vcn_details = oci.core.models.CreateVcnDetails(
+            cidr_block="10.0.0.0/16",
+            display_name="oracle-auto-vcn",
+            compartment_id=compartment_ocid
+        )
+        vcn = network_client.create_vcn(vcn_details).data
+        log(f"Създаден VCN: {vcn.display_name} ({vcn.id})", "INFO")
+
+        # 2. Create Internet Gateway
+        igw_details = oci.core.models.CreateInternetGatewayDetails(
+            compartment_id=compartment_ocid,
+            vcn_id=vcn.id,
+            is_enabled=True,
+            display_name="oracle-auto-igw"
+        )
+        igw = network_client.create_internet_gateway(igw_details).data
+
+        # 3. Add default route 0.0.0.0/0 to IGW in default route table
+        def_rt_id = vcn.default_route_table_id
+        route_rule = oci.core.models.RouteRule(
+            cidr_block="0.0.0.0/0",
+            network_entity_id=igw.id,
+            description="Default route to Internet Gateway"
+        )
+        network_client.update_route_table(
+            def_rt_id,
+            oci.core.models.UpdateRouteTableDetails(route_rules=[route_rule])
+        )
+
+        # 4. Create public Subnet
+        subnet_details = oci.core.models.CreateSubnetDetails(
+            compartment_id=compartment_ocid,
+            vcn_id=vcn.id,
+            cidr_block="10.0.0.0/24",
+            display_name="oracle-auto-subnet",
+            prohibit_public_ip_on_vnic=False
+        )
+        subnet = network_client.create_subnet(subnet_details).data
+        log(f"Създадена публична подмрежа: {subnet.display_name} ({subnet.id})", "SUCCESS")
+        return subnet.id
+    except Exception as e:
+        log(f"Грешка при автоматично създаване на мрежа: {e}", "ERROR")
+        sys.exit(1)
+
 def resolve_subnet_ocid(network_client, compartment_ocid, cfg):
-    if cfg.get("subnet_ocid") and "СЛОЖЕТЕ_ТУК" not in cfg["subnet_ocid"]:
+    if cfg.get("subnet_ocid") and "СЛОЖЕТЕ_ТУК" not in str(cfg["subnet_ocid"]):
         return cfg["subnet_ocid"]
 
     log("Subnet OCID не е посочен. Търсене на налични виртуални подмрежи (Subnets)...", "INFO")
     try:
         subnets = network_client.list_subnets(compartment_id=compartment_ocid).data
         if not subnets:
-            log("Не бяха намерени подмрежи в този compartment! Моля създайте VCN и Subnet в Oracle Cloud.", "ERROR")
-            sys.exit(1)
-        # Prefer public subnets
+            log("Не бяха намерени съществуващи подмрежи. Стартира се автоматично създаване...", "INFO")
+            return auto_create_network(network_client, compartment_ocid)
+
         public_subnets = [s for s in subnets if not getattr(s, "prohibit_public_ip_on_vnic", False)]
         chosen = public_subnets[0] if public_subnets else subnets[0]
         log(f"Автоматично избрана подмрежа: '{chosen.display_name}' ({chosen.id})", "INFO")
         return chosen.id
     except Exception as e:
-        log(f"Грешка при автоматично извличане на Subnet: {e}", "ERROR")
+        log(f"Грешка при извличане на Subnet: {e}", "ERROR")
         sys.exit(1)
 
 def resolve_image_ocid(compute_client, compartment_ocid, shape, cfg):
-    if cfg.get("image_ocid") and "СЛОЖЕТЕ_ТУК" not in cfg["image_ocid"]:
+    if cfg.get("image_ocid") and "СЛОЖЕТЕ_ТУК" not in str(cfg["image_ocid"]):
         return cfg["image_ocid"]
 
     log(f"Image OCID не е посочен. Автоматично търсене на най-новия Ubuntu image за {shape}...", "INFO")
@@ -196,7 +338,7 @@ def resolve_image_ocid(compute_client, compartment_ocid, shape, cfg):
         log(f"Грешка при автоматично извличане на Image: {e}", "ERROR")
         sys.exit(1)
 
-def try_launch_instance(compute_client, ad, subnet_id, image_id, cfg):
+def try_launch_instance(compute_client, ad, subnet_id, image_id, ssh_public_key, cfg):
     compartment_ocid = cfg.get("compartment_ocid") or cfg["tenancy_ocid"]
     shape = cfg.get("shape", "VM.Standard.A1.Flex")
     ocpus = float(cfg.get("ocpus", 4))
@@ -212,7 +354,7 @@ def try_launch_instance(compute_client, ad, subnet_id, image_id, cfg):
         )
     
     metadata = {
-        "ssh_authorized_keys": cfg["ssh_public_key"].strip()
+        "ssh_authorized_keys": ssh_public_key.strip()
     }
     
     launch_details = oci.core.models.LaunchInstanceDetails(
@@ -262,7 +404,8 @@ def main():
 
     log(f"Availability Domains ({oci_cfg['region']}): {', '.join(ads)}", "INFO")
     
-    # Auto-resolve Subnet & Image if not provided
+    # Auto-resolve SSH Key, Subnet & Image
+    ssh_public_key, generated_priv_key = resolve_ssh_key(cfg)
     subnet_id = resolve_subnet_ocid(network_client, compartment_ocid, cfg)
     image_id = resolve_image_ocid(compute_client, compartment_ocid, shape, cfg)
 
@@ -280,15 +423,19 @@ def main():
         for ad in ads:
             log(f"Опит за създаване на машина в AD: {ad}...", "INFO")
             try:
-                created_instance = try_launch_instance(compute_client, ad, subnet_id, image_id, cfg)
+                created_instance = try_launch_instance(compute_client, ad, subnet_id, image_id, ssh_public_key, cfg)
                 log(f"🎉 УСПЕХ! Машината беше създадена успешно в {ad}!", "SUCCESS")
                 log(f"Instance ID: {created_instance.id}", "SUCCESS")
                 mark_success()
                 
+                extra_note = ""
+                if generated_priv_key:
+                    extra_note = "\n🔑 Частният SSH ключ беше генериран автоматично и е запазен в GitHub Artifacts (oracle-ssh-private-key)."
+                
                 send_notification(
                     cfg,
                     "Oracle Cloud VM Created Successfully!",
-                    f"Машината '{created_instance.display_name}' беше създадена успешно в {ad}.\nInstance ID: {created_instance.id}\nRegion: {oci_cfg['region']}"
+                    f"Машината '{created_instance.display_name}' беше създадена успешно в {ad}.\nInstance ID: {created_instance.id}\nRegion: {oci_cfg['region']}{extra_note}"
                 )
                 sys.exit(0)
             except oci.exceptions.ServiceError as se:

@@ -9,12 +9,12 @@ Automated toolkit designed to reliably secure **Oracle Cloud Infrastructure (OCI
 Because Oracle Cloud's Always Free ARM resources are in extreme demand, attempts to create instances via the web console almost always fail with:
 > `Error: Out of host capacity` or `500 Internal Server Error`
 
-This repository provides a lightweight, resilient script that continuously rotates across all Availability Domains (ADs) 24/7 until capacity becomes available and your VM is provisioned.
+This repository provides a lightweight, zero-configuration script that continuously rotates across all Availability Domains (ADs) 24/7 until capacity becomes available and your VM is provisioned.
 
 ---
 
-> ### 📖 [👉 Click here for the Step-by-Step 5-Minute Setup Guide (INSTRUCTIONS.md)](INSTRUCTIONS.md)
-> Step-by-step instructions with exact click-paths for running this 24/7 in GitHub Actions for free!
+> ### 📖 [👉 Click here for the Step-by-Step 3-Minute Setup Guide (INSTRUCTIONS.md)](INSTRUCTIONS.md)
+> Requires only **2 GitHub Secrets** with zero manual OCID hunting!
 
 ---
 
@@ -22,11 +22,12 @@ This repository provides a lightweight, resilient script that continuously rotat
 
 - 🔄 **24/7 Continuous Auto-Retry**: Rotates across all Availability Domains (`AD-1`, `AD-2`, `AD-3`) automatically.
 - ☁️ **GitHub Actions Autonomous Cloud Loop**: Run 100% free in the cloud without keeping your local computer powered on. Uses a self-dispatching loop with backup cron scheduling.
-- 🧠 **Smart Auto-Detection**:
+- 🧠 **Zero-Friction Full Automation**:
+  - **Auto-Config Parser**: Paste the raw Oracle Cloud configuration preview text directly into `OCI_CONFIG` — no JSON formatting needed!
   - **Auto-Detect Image**: Automatically resolves the latest Canonical Ubuntu ARM/AMD image in your region.
-  - **Auto-Detect Subnet**: Automatically detects and attaches to your default public VCN subnet if not explicitly configured.
+  - **Auto-Detect / Auto-Create Subnet**: Automatically detects your public VCN subnet (or provisions a default VCN + Subnet if your account is brand new).
+  - **Auto-Generate SSH Keys**: Generates an Ed25519 keypair if you don't provide one, with the private key downloadable directly from GitHub Action Artifacts.
 - 🛡️ **Duplicate Instance Prevention**: Checks if your instance is already active or provisioning before making requests, avoiding duplicate resource creation.
-- 🔐 **Flexible Secret Configuration**: Supports simple individual GitHub secrets (`OCI_USER_OCID`, `OCI_TENANCY_OCID`, etc.) or a single `OCI_CONFIG_JSON` file.
 - 🔔 **Instant Multi-Channel Alerts**: Sends immediate alerts via **Telegram** and **Discord Webhooks** the second your instance is provisioned.
 - ⚙️ **Configurable Specs**: Supports custom OCPUs (1–4), RAM (6–24 GB), boot disk size (50–200 GB), and SSH keys.
 
@@ -35,7 +36,7 @@ This repository provides a lightweight, resilient script that continuously rotat
 ## 📁 Repository Structure
 
 ```text
-├── INSTRUCTIONS.md             # Complete step-by-step 5-minute setup guide
+├── INSTRUCTIONS.md             # Complete step-by-step 3-minute setup guide
 ├── main.py                     # Main 24/7 auto-provisioning script
 ├── helper_setup.py             # Setup helper to discover ADs, Subnet and Image OCIDs
 ├── config.example.json         # Configuration template
@@ -62,7 +63,7 @@ source venv/bin/activate
 pip install -r requirements.txt
 
 cp config.example.json config.json
-# Fill in your user_ocid, tenancy_ocid, fingerprint, key_file_path, ssh_public_key
+# Fill in your credentials, or let the script auto-detect your subnets and images
 
 python main.py
 ```
