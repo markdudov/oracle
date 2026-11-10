@@ -33,6 +33,7 @@ def mark_success():
         pass
 
 def load_config():
+    cfg = {}
     if os.getenv("OCI_CONFIG_JSON"):
         try:
             cfg = json.loads(os.getenv("OCI_CONFIG_JSON"))
@@ -42,18 +43,33 @@ def load_config():
     elif os.path.exists(CONFIG_FILE):
         with open(CONFIG_FILE, "r", encoding="utf-8") as f:
             cfg = json.load(f)
-    else:
-        log(f"Файлът '{CONFIG_FILE}' не е намерен!", "ERROR")
-        sys.exit(1)
 
-    required = ["user_ocid", "tenancy_ocid", "fingerprint", "subnet_ocid", "image_ocid", "ssh_public_key"]
+    # Support individual environment variables (easier for GitHub Secrets)
+    env_mappings = {
+        "user_ocid": "OCI_USER_OCID",
+        "tenancy_ocid": "OCI_TENANCY_OCID",
+        "fingerprint": "OCI_FINGERPRINT",
+        "region": "OCI_REGION",
+        "ssh_public_key": "SSH_PUBLIC_KEY",
+        "subnet_ocid": "OCI_SUBNET_OCID",
+        "image_ocid": "OCI_IMAGE_OCID",
+        "compartment_ocid": "OCI_COMPARTMENT_OCID",
+        "telegram_bot_token": "TELEGRAM_BOT_TOKEN",
+        "telegram_chat_id": "TELEGRAM_CHAT_ID",
+        "discord_webhook_url": "DISCORD_WEBHOOK_URL"
+    }
+    for key, env_var in env_mappings.items():
+        if not cfg.get(key) and os.getenv(env_var):
+            cfg[key] = os.getenv(env_var)
+
+    required = ["user_ocid", "tenancy_ocid", "fingerprint", "ssh_public_key"]
     if not os.getenv("OCI_API_KEY_PEM"):
         required.append("key_file_path")
 
     missing = [req for req in required if not cfg.get(req) or "СЛОЖЕТЕ_ТУК" in str(cfg[req])]
     
     if missing:
-        log(f"Моля попълнете валидни стойности за следните полета в конфигурацията: {', '.join(missing)}", "ERROR")
+        log(f"Липсват задължителни параметри: {', '.join(missing)}! Попълнете ги в {CONFIG_FILE} или като GitHub Secrets.", "ERROR")
         sys.exit(1)
         
     return cfg
@@ -118,10 +134,8 @@ def check_existing_instance(compute_client, compartment_ocid, display_name):
     return None
 
 def get_availability_domains(identity_client, compartment_ocid, cfg):
-    # Check if explicitly provided in config
-    configured_ads = cfg.get("availability_domains")
-    if configured_ads and isinstance(configured_ads, list) and len(configured_ads) > 0:
-        return configured_ads
+    if cfg.get("availability_domains") and isinstance(cfg["availability_domains"], list) and len(cfg["availability_domains"]) > 0:
+        return cfg["availability_domains"]
 
     try:
         ads_response = identity_client.list_availability_domains(compartment_ocid)
@@ -133,7 +147,56 @@ def get_availability_domains(identity_client, compartment_ocid, cfg):
     
     return []
 
-def try_launch_instance(compute_client, ad, cfg):
+def resolve_subnet_ocid(network_client, compartment_ocid, cfg):
+    if cfg.get("subnet_ocid") and "СЛОЖЕТЕ_ТУК" not in cfg["subnet_ocid"]:
+        return cfg["subnet_ocid"]
+
+    log("Subnet OCID не е посочен. Търсене на налични виртуални подмрежи (Subnets)...", "INFO")
+    try:
+        subnets = network_client.list_subnets(compartment_id=compartment_ocid).data
+        if not subnets:
+            log("Не бяха намерени подмрежи в този compartment! Моля създайте VCN и Subnet в Oracle Cloud.", "ERROR")
+            sys.exit(1)
+        # Prefer public subnets
+        public_subnets = [s for s in subnets if not getattr(s, "prohibit_public_ip_on_vnic", False)]
+        chosen = public_subnets[0] if public_subnets else subnets[0]
+        log(f"Автоматично избрана подмрежа: '{chosen.display_name}' ({chosen.id})", "INFO")
+        return chosen.id
+    except Exception as e:
+        log(f"Грешка при автоматично извличане на Subnet: {e}", "ERROR")
+        sys.exit(1)
+
+def resolve_image_ocid(compute_client, compartment_ocid, shape, cfg):
+    if cfg.get("image_ocid") and "СЛОЖЕТЕ_ТУК" not in cfg["image_ocid"]:
+        return cfg["image_ocid"]
+
+    log(f"Image OCID не е посочен. Автоматично търсене на най-новия Ubuntu image за {shape}...", "INFO")
+    try:
+        images = compute_client.list_images(
+            compartment_id=compartment_ocid,
+            operating_system="Canonical Ubuntu",
+            shape=shape,
+            sort_by="TIMECREATED",
+            sort_order="DESC"
+        ).data
+        if not images:
+            images = compute_client.list_images(
+                compartment_id=compartment_ocid,
+                operating_system="Canonical Ubuntu",
+                sort_by="TIMECREATED",
+                sort_order="DESC"
+            ).data
+        if not images:
+            log("Не бяха намерени Canonical Ubuntu изображения за този регион!", "ERROR")
+            sys.exit(1)
+        chosen = images[0]
+        log(f"Автоматично избран OS Image: '{chosen.display_name}' ({chosen.id})", "INFO")
+        return chosen.id
+    except Exception as e:
+        log(f"Грешка при автоматично извличане на Image: {e}", "ERROR")
+        sys.exit(1)
+
+def try_launch_instance(compute_client, ad, subnet_id, image_id, cfg):
     compartment_ocid = cfg.get("compartment_ocid") or cfg["tenancy_ocid"]
     shape = cfg.get("shape", "VM.Standard.A1.Flex")
     ocpus = float(cfg.get("ocpus", 4))
@@ -159,11 +222,11 @@ def try_launch_instance(compute_client, ad, cfg):
         shape=shape,
         shape_config=shape_config,
         source_details=oci.core.models.InstanceSourceViaImageDetails(
-            image_id=cfg["image_ocid"],
+            image_id=image_id,
             boot_volume_size_in_gbs=boot_volume_size
         ),
         create_vnic_details=oci.core.models.CreateVnicDetails(
-            subnet_id=cfg["subnet_ocid"],
+            subnet_id=subnet_id,
             assign_public_ip=True
         ),
         metadata=metadata
@@ -179,9 +242,11 @@ def main():
     
     identity_client = oci.identity.IdentityClient(oci_cfg)
     compute_client = oci.core.ComputeClient(oci_cfg)
+    network_client = oci.core.VirtualNetworkClient(oci_cfg)
     
     compartment_ocid = cfg.get("compartment_ocid") or cfg["tenancy_ocid"]
     display_name = cfg.get("display_name", "oracle-arm-instance")
+    shape = cfg.get("shape", "VM.Standard.A1.Flex")
 
     # Check if instance already exists
     existing = check_existing_instance(compute_client, compartment_ocid, display_name)
@@ -197,6 +262,10 @@ def main():
 
     log(f"Availability Domains ({oci_cfg['region']}): {', '.join(ads)}", "INFO")
     
+    # Auto-resolve Subnet & Image if not provided
+    subnet_id = resolve_subnet_ocid(network_client, compartment_ocid, cfg)
+    image_id = resolve_image_ocid(compute_client, compartment_ocid, shape, cfg)
+
     single_run = os.getenv("SINGLE_RUN", "").lower() == "true" or os.getenv("GITHUB_ACTIONS", "").lower() == "true"
     max_loops = int(os.getenv("MAX_ATTEMPTS", "10" if single_run else str(sys.maxsize)))
 
@@ -211,7 +280,7 @@ def main():
         for ad in ads:
             log(f"Опит за създаване на машина в AD: {ad}...", "INFO")
             try:
-                created_instance = try_launch_instance(compute_client, ad, cfg)
+                created_instance = try_launch_instance(compute_client, ad, subnet_id, image_id, cfg)
                 log(f"🎉 УСПЕХ! Машината беше създадена успешно в {ad}!", "SUCCESS")
                 log(f"Instance ID: {created_instance.id}", "SUCCESS")
                 mark_success()
