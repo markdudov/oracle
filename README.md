@@ -1,142 +1,195 @@
-# 🚀 Oracle Cloud Always Free VM Instance (Frankfurt Region)
+# 🚀 Oracle Cloud Always Free VM Auto-Claimer (24/7 Provisioning Bot)
 
-Complete toolkit, automation scripts, and management guides for creating, maintaining, monitoring, and protecting an **Always Free ARM Virtual Machine** (`VM.Standard.A1.Flex`) on Oracle Cloud Infrastructure (OCI) in the Frankfurt region (`eu-frankfurt-1`).
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
+[![OCI SDK](https://img.shields.io/badge/Oracle%20Cloud-OCI%20SDK-red.svg)](https://docs.oracle.com/en-us/iaas/Content/API/SDKDocs/pythonsdk.htm)
+
+Automated toolkit designed to reliably secure **Oracle Cloud Infrastructure (OCI) Always Free Instances** (`VM.Standard.A1.Flex` ARM with up to 4 OCPUs and 24 GB RAM or `VM.Standard.E2.1.Micro`).
+
+Because Oracle Cloud's Always Free ARM resources are in extreme demand, attempts to create instances via the web console almost always fail with:
+> `Error: Out of host capacity` or `500 Internal Server Error`
+
+This repository provides a lightweight, resilient script that continuously rotates across all Availability Domains (ADs) 24/7 until capacity becomes available and your VM is provisioned.
 
 ---
 
-## 🖥️ Server Specifications
+## ✨ Features
 
-| Parameter | Value |
-| :--- | :--- |
-| **Instance Name** | `oracle-arm-instance` |
-| **Status** | 🟢 `RUNNING` |
-| **Region & AD** | Frankfurt (`YsKy:EU-FRANKFURT-1-AD-3`) |
-| **Processors (OCPU)** | **2.0 OCPU** (Ampere Altra ARM A1) |
-| **Memory (RAM)** | **12.0 GB RAM** |
-| **Storage (NVMe/SSD)** | **200.0 GB** |
-| **Operating System** | Canonical Ubuntu 24.04 LTS (`aarch64`) |
+- 🔄 **24/7 Continuous Auto-Retry**: Rotates across all Availability Domains (`AD-1`, `AD-2`, `AD-3`) automatically.
+- ☁️ **GitHub Actions Autonomous Cloud Loop**: Run 100% free in the cloud without keeping your local computer powered on. Uses a self-dispatching loop with backup cron scheduling.
+- 🛡️ **Duplicate Instance Prevention**: Checks if your instance is already active or provisioning before making requests, avoiding duplicate resource creation.
+- 🔍 **Interactive Setup Inspector (`helper_setup.py`)**: Tests your API credentials and automatically lists your exact Subnet OCIDs, Image OCIDs, and Availability Domains.
+- 🔔 **Instant Multi-Channel Alerts**: Sends immediate alerts via **Telegram** and **Discord Webhooks** the second your instance is provisioned.
+- ⚙️ **Configurable Specs**: Supports custom OCPUs (1–4), RAM (6–24 GB), boot disk size (50–200 GB), and SSH keys.
 
-### 🔑 SSH Connection
-Connect securely to your server from your terminal:
-```bash
-ssh -i ~/.ssh/id_ed25519_oracle ubuntu@<YOUR_SERVER_IP>
+---
+
+## 📁 Repository Structure
+
+```text
+├── main.py                     # Main 24/7 auto-provisioning script
+├── helper_setup.py             # Setup helper to discover ADs, Subnet and Image OCIDs
+├── config.example.json         # Configuration template
+├── requirements.txt            # Python dependencies (oci, requests, python-dotenv)
+├── .gitignore                  # Ignores private keys, config.json, logs, and venv
+├── .github/
+│   └── workflows/
+│       └── oracle_retry.yml    # Unstoppable GitHub Actions 24/7 claiming workflow
+└── README.md                   # Documentation and setup guide
 ```
 
 ---
 
-## 📊 Real-Time & Historical Server Load Analyzer (`server-history`)
+## 🛠️ Step-by-Step Setup Guide
 
-The server monitoring is managed via the standalone open-source tool [**`server-history`**](https://github.com/markdudov/server-history), which tracks real-time and historical CPU and RAM utilization directly from the terminal.
-
-### 🎯 Accurate Modern Memory Standard
-`server-history` calculates actual memory utilization based on the modern Linux kernel `MemAvailable` standard ($100 - \frac{\text{MemAvailable}}{\text{MemTotal}} \times 100$), ensuring 100% mathematical parity with `htop`, `free -m`, and official Oracle Cloud Infrastructure (OCI) Monitoring Console metrics.
-
----
-
-### 🚀 CLI Usage & Commands
-
-| Command | Description |
-| :--- | :--- |
-| `server-history` | Shows today's hourly load breakdown (`00:00`, `01:00`...) |
-| `server-history 1m` | Shows the last 60 minutes with **1-minute resolution** |
-| `server-history 5m` | Shows today with **5-minute intervals** |
-| `server-history 10m` | Shows today with **10-minute intervals** |
-| `server-history 15:00` | Shows 1-minute breakdown specifically for hour `15:00 - 15:59` |
-| `server-history yesterday` | Shows yesterday's full hourly load |
-| `server-history yesterday 10m` | Shows yesterday's load with 10-minute intervals |
-| `server-history 3 10m` | Shows load from 3 days ago with 10-minute intervals |
-| `server-history 2026-09-10` | Shows load for a specific date (`YYYY-MM-DD`) |
-| `server-history month` | Shows daily averages and total monthly average |
-| `server-history 1m all` | Shows the entire 24-hour day in 1-minute resolution |
+### 1. Prerequisites
+- An active Oracle Cloud account (Free Tier or Pay-As-You-Go).
+- Python 3.10 or higher.
+- An OCI API Key (generated via OCI Console under **Profile** $\to$ **API Keys** $\to$ **Add API Key**).
 
 ---
 
-### 📥 1-Line Installation / Update
+### 2. Installation & Dependency Setup
 
-To install or update `server-history` directly from its repository:
+Clone the repository and install required packages:
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/markdudov/server-history/main/install_server_history.sh | sudo bash
+git clone https://github.com/markdudov/oracle.git
+cd oracle
+
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
 ```
 
 ---
 
-## 🛡️ Anti-Idle Protection & Production Status
+### 3. Obtain Credentials & Run Setup Helper
 
-According to Oracle Cloud's Always Free policy, instances are eligible for reclamation if CPU, RAM, and network utilization all remain below **20%** over a continuous 7-day period.
+1. Download your private API key (`.pem`) from Oracle Cloud and note down:
+   - User OCID (`ocid1.user.oc1..`)
+   - Tenancy OCID (`ocid1.tenancy.oc1..`)
+   - Fingerprint (`xx:xx:xx:...`)
+   - Region (e.g. `eu-frankfurt-1`, `us-ashburn-1`, etc.)
 
-### 🟢 Production Status: Active Workloads (Keep-Alive Retired)
-With active production services running on the machine:
-- **Coolify & Traefik Reverse Proxy**
-- **Twenty CRM Stack** (Web, Worker, PostgreSQL 16, Redis 7)
-- **n8n Automation Engine** (Core, Task Runners, PostgreSQL)
-- **Email Validation & Sync Pipelines**
+2. Copy the example configuration:
+   ```bash
+   cp config.example.json config.json
+   ```
 
-The server maintains a natural baseline of **~28-30% RAM (~3.4 GB)** and continuous network/CPU activity. Therefore, artificial load generators (`oracle_keepalive.py`) have been **safely retired and removed**, freeing over 3 GB of RAM and 22% CPU back to actual workloads.
+3. Fill in your `user_ocid`, `tenancy_ocid`, `fingerprint`, and `key_file_path` in `config.json`.
 
-### 📋 Legacy Setup (Only for Fresh/Blank Instances)
-If the server is ever wiped and left completely empty, the lightweight anti-idle service can be re-installed using:
+4. Run `helper_setup.py` to auto-discover your Subnet OCID, Image OCID, and Availability Domains:
+   ```bash
+   python helper_setup.py
+   ```
+   *The helper will print out your tenancy's subnets and Ubuntu OS images for ARM A1.Flex. Copy those OCIDs into your `config.json`.*
 
+---
+
+### 4. Configuration Reference (`config.json`)
+
+```json
+{
+  "user_ocid": "ocid1.user.oc1..aaaaaaa...",
+  "tenancy_ocid": "ocid1.tenancy.oc1..aaaaaaa...",
+  "fingerprint": "xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx:xx",
+  "key_file_path": "~/.oci/oci_api_key.pem",
+  "region": "eu-frankfurt-1",
+  "compartment_ocid": "ocid1.tenancy.oc1..aaaaaaa...",
+  "subnet_ocid": "ocid1.subnet.oc1.eu-frankfurt-1...aaaaaaa...",
+  "image_ocid": "ocid1.image.oc1.eu-frankfurt-1...aaaaaaa...",
+  "ssh_public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI... or ssh-rsa AAAAB3NzaC1yc2E...",
+  "shape": "VM.Standard.A1.Flex",
+  "ocpus": 4,
+  "memory_in_gbs": 24,
+  "display_name": "oracle-arm-instance",
+  "boot_volume_size_in_gbs": 50,
+  "retry_interval_seconds": 60,
+  "availability_domains": [],
+  "telegram_bot_token": "",
+  "telegram_chat_id": "",
+  "discord_webhook_url": ""
+}
+```
+
+| Parameter | Type | Required | Description |
+| :--- | :---: | :---: | :--- |
+| `user_ocid` | String | Yes | OCID of your OCI user |
+| `tenancy_ocid` | String | Yes | OCID of your Tenancy |
+| `fingerprint` | String | Yes | Fingerprint of your uploaded API key |
+| `key_file_path` | String | Yes* | Path to your downloaded private key (`.pem`). (*Not required if using GitHub Actions secret) |
+| `region` | String | Yes | OCI region identifier (e.g. `eu-frankfurt-1`) |
+| `subnet_ocid` | String | Yes | OCID of your Virtual Cloud Network (VCN) Subnet |
+| `image_ocid` | String | Yes | OCID of the operating system image (Canonical Ubuntu) |
+| `ssh_public_key` | String | Yes | Your public SSH key (`id_ed25519.pub` or `id_rsa.pub`) |
+| `shape` | String | No | Target VM shape (Default: `VM.Standard.A1.Flex`) |
+| `ocpus` | Number | No | Number of OCPUs (Default: `4` for Always Free max ARM) |
+| `memory_in_gbs` | Number | No | RAM in GB (Default: `24` for Always Free max ARM) |
+| `display_name` | String | No | Name for your instance in OCI Console |
+| `boot_volume_size_in_gbs`| Number | No | Disk size in GB (50–200 GB Always Free) |
+| `retry_interval_seconds` | Number | No | Delay between attempts (Default: `60`) |
+| `telegram_bot_token` | String | No | Optional Telegram bot token for instant launch alerts |
+| `telegram_chat_id` | String | No | Optional Telegram chat ID |
+| `discord_webhook_url` | String | No | Optional Discord webhook URL for instant launch alerts |
+
+---
+
+## 🚀 Running the Script
+
+### Option A: Run 24/7 Locally or on a VPS
+
+Start the script:
 ```bash
-curl -sSL https://raw.githubusercontent.com/markdudov/oracle/main/anti_idle_setup.sh | sudo bash
+python main.py
+```
+
+To run continuously in the background using `tmux` or `nohup`:
+```bash
+nohup python3 main.py > oracle_claimer.log 2>&1 &
+```
+
+Or run inside a persistent `tmux` session:
+```bash
+tmux new -s oracle
+python main.py
+# Press Ctrl+B then D to detach
 ```
 
 ---
 
-## 💽 Disk Expansion to 200 GB (If Reinstalled)
+### Option B: Run 24/7 in the Cloud (GitHub Actions)
 
-If you ever reinstall Ubuntu and the partition shows 50 GB instead of 200 GB, run:
+You can run the script completely in GitHub Actions without keeping any local computer running.
 
-```bash
-# 1. Trigger kernel disk rescan
-echo 1 | sudo tee /sys/class/block/sda/device/rescan
+1. Go to your GitHub repository: **Settings** $\to$ **Secrets and variables** $\to$ **Actions**.
+2. Add the following repository secrets:
+   - `OCI_CONFIG_JSON`: The entire contents of your completed `config.json`.
+   - `OCI_API_KEY_PEM`: The entire raw contents of your private API key (`.pem` file), including the `-----BEGIN RSA PRIVATE KEY-----` and `-----END RSA PRIVATE KEY-----` headers.
+3. Enable GitHub Actions workflow permissions:
+   - Go to **Settings** $\to$ **Actions** $\to$ **General**.
+   - Under **Workflow permissions**, select **Read and write permissions** (required so the workflow can dispatch its next run).
+   - Save.
+4. Go to **Actions** tab $\to$ Select **Oracle Cloud Free Tier Auto-Retry** $\to$ Click **Run workflow**.
 
-# 2. Expand partition and filesystem
-sudo growpart /dev/sda 1
-sudo resize2fs /dev/sda1
-
-# 3. Verify expanded storage
-df -h
-```
+> 💡 **How the 24/7 GitHub Actions loop works:**
+> The workflow runs 10 retry loops (~8 minutes) per job. If capacity is not yet available, the workflow automatically triggers the next run via `gh workflow run`, creating an infinite continuous loop. In addition, a cron schedule runs every 30 minutes as a self-healing fallback. Once the instance is successfully created, the marker file stops the chain and sends you a notification!
 
 ---
 
-## 🔄 Automated Zero-Downtime Monthly System & Docker Updates
+## ❓ Frequently Asked Questions (FAQ)
 
-The server is equipped with an intelligent, self-healing auto-updater (`/usr/local/bin/docker-system-auto-update.sh`) managed via a systemd timer (`docker-system-auto-update.timer`).
+### 1. How long does it usually take to get an ARM instance?
+Oracle Cloud capacity frees up whenever other users terminate instances or when Oracle provisions new server racks in the data center. Depending on your region, it can take anywhere from a few hours to several days. The script is designed to run silently 24/7 until a slot opens.
 
-### 🛡️ Key Features & Safeguards
-1. **Live-Restore Enabled**: Docker daemon updates run with `"live-restore": true`, keeping all 13 production containers (Twenty CRM, Coolify, n8n, PostgreSQL, Redis) running during daemon updates without restarts.
-2. **Pre-Flight Safety Checks**:
-   - Requires $\ge 3$ GB free disk space on root `/`.
-   - Requires 1-minute CPU load average $< 2.5$.
-   - Verifies 0 running workflows in n8n PostgreSQL database before applying any package changes.
-   - Takes a snapshot of all active containers.
-3. **Automated Non-Interactive Upgrades**:
-   - Updates package indices and applies Docker CE + Ubuntu system updates safely (`--force-confdef --force-confold`).
-   - Cleans unused orphaned dependencies with `apt autoremove` and `apt clean`.
-4. **Post-Update Multi-Tier Health Checks**:
-   - Verifies Docker socket responsiveness.
-   - Verifies all snapshot containers are still running (with auto-healing `docker start` if any container stopped).
-   - HTTP Health check for Twenty CRM (`https://crm.markdudov.com/healthz` $\to$ 200 OK).
-   - HTTP Health check for n8n (`https://n8n.markdudov.com/healthz` $\to$ 200 OK).
-   - HTTP Health check for Coolify (`http://localhost:8000` $\to$ 200/302 OK).
-5. **Logging & Rotation**:
-   - Structured logs with timestamps in `/var/log/docker_auto_update.log`.
-   - Monthly logrotate configuration (`/etc/logrotate.d/docker-system-auto-update`) keeping 12 months of logs.
+### 2. Can I get banned for running this script?
+No. The script queries the official Oracle Cloud Infrastructure API using documented rate-compliant intervals (45–60s) with proper backoff, respecting all OCI API service policies.
 
-### 📅 Schedule & Verification
-- **Schedule**: `*-*-01 03:30:00` (Every 1st of the month at 03:30 AM).
-- **Manual Trigger**:
-  ```bash
-  sudo /usr/local/bin/docker-system-auto-update.sh
-  ```
-- **Check Timer Status**:
-  ```bash
-  sudo systemctl list-timers docker-system-auto-update.timer
-  ```
-- **Inspect Logs**:
-  ```bash
-  tail -n 50 /var/log/docker_auto_update.log
-  ```
+### 3. What happens once the machine is created?
+The script prints the new Instance ID, writes a success marker (`/tmp/vm_created`), sends you a Telegram/Discord notification, and terminates cleanly. You can then immediately SSH into your new server using your public key and the public IP assigned by Oracle.
 
+---
+
+## 📄 License
+
+This project is licensed under the [MIT License](LICENSE).
