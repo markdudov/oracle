@@ -46,6 +46,8 @@ jobs:
           SSH_PUBLIC_KEY: ${{ secrets.SSH_PUBLIC_KEY }}
           OCI_SUBNET_OCID: ${{ secrets.OCI_SUBNET_OCID }}
           OCI_IMAGE_OCID: ${{ secrets.OCI_IMAGE_OCID }}
+          OCI_OCPUS: ${{ secrets.OCI_OCPUS }}
+          OCI_MEMORY_IN_GBS: ${{ secrets.OCI_MEMORY_IN_GBS }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
@@ -70,7 +72,7 @@ jobs:
           else
             echo "🔄 Dispatching next workflow run..."
             sleep 10
-            if ! gh workflow run oracle_retry.yml --repo ${{ github.repository }}; then
+            if ! gh workflow run oracle_retry.yml --repo ${{ github.repository }} ; then
               echo "::warning::Could not automatically re-dispatch workflow via GitHub CLI."
               echo "::notice::Ensure 'Read and write permissions' are enabled under Repository Settings -> Actions -> General -> Workflow permissions."
               echo "The backup cron schedule (every 30 mins) will continue attempting in the meantime."

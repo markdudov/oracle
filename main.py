@@ -145,6 +145,9 @@ def load_config():
         "subnet_ocid": "OCI_SUBNET_OCID",
         "image_ocid": "OCI_IMAGE_OCID",
         "compartment_ocid": "OCI_COMPARTMENT_OCID",
+        "ocpus": "OCI_OCPUS",
+        "memory_in_gbs": "OCI_MEMORY_IN_GBS",
+        "shape": "OCI_SHAPE",
         "telegram_bot_token": "TELEGRAM_BOT_TOKEN",
         "telegram_chat_id": "TELEGRAM_CHAT_ID",
         "discord_webhook_url": "DISCORD_WEBHOOK_URL"
@@ -341,8 +344,9 @@ def resolve_image_ocid(compute_client, compartment_ocid, shape, cfg):
 def try_launch_instance(compute_client, ad, subnet_id, image_id, ssh_public_key, cfg):
     compartment_ocid = cfg.get("compartment_ocid") or cfg["tenancy_ocid"]
     shape = cfg.get("shape", "VM.Standard.A1.Flex")
-    ocpus = float(cfg.get("ocpus", 4))
-    memory_in_gbs = float(cfg.get("memory_in_gbs", 24))
+    # Updated Always Free limit: 2 OCPUs and 12 GB RAM
+    ocpus = float(cfg.get("ocpus", 2))
+    memory_in_gbs = float(cfg.get("memory_in_gbs", 12))
     display_name = cfg.get("display_name", "oracle-arm-instance")
     boot_volume_size = int(cfg.get("boot_volume_size_in_gbs", 50))
     

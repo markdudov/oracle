@@ -2,7 +2,16 @@
 
 Set up your continuous Oracle Cloud Always Free VM claimer in **under 3 minutes** using **GitHub Actions**.
 
-Once started, it runs **24/7 continuously in the cloud for free** until it captures a free ARM instance (`VM.Standard.A1.Flex` with up to 4 OCPUs and 24 GB RAM).
+Once started, it runs **24/7 continuously in the cloud for free** until it captures an Always Free ARM instance (`VM.Standard.A1.Flex` with **2 OCPUs and 12 GB RAM**).
+
+---
+
+> [!IMPORTANT]
+> **Oracle Cloud Always Free ARM Policy Notice**:  
+> Oracle updated its Always Free compute limits for Ampere A1 (`VM.Standard.A1.Flex`) instances:  
+> - **Current Free Tier Limit:** 1,500 OCPU hours and 9,000 GB-hours per month (equivalent to **2 OCPUs and 12 GB RAM**).  
+> - Requesting 4 OCPUs and 24 GB RAM on an Always Free tier account will now trigger quota errors or unexpected billing.  
+> - This repository defaults strictly to **2 OCPUs and 12 GB RAM** to guarantee 100% free operation within Oracle's updated rules.
 
 ---
 

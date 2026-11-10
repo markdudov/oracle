@@ -4,7 +4,7 @@
 [![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![OCI SDK](https://img.shields.io/badge/Oracle%20Cloud-OCI%20SDK-red.svg)](https://docs.oracle.com/en-us/iaas/Content/API/SDKDocs/pythonsdk.htm)
 
-Automated toolkit designed to reliably secure **Oracle Cloud Infrastructure (OCI) Always Free Instances** (`VM.Standard.A1.Flex` ARM with up to 4 OCPUs and 24 GB RAM or `VM.Standard.E2.1.Micro`).
+Automated toolkit designed to reliably secure **Oracle Cloud Infrastructure (OCI) Always Free Instances** (`VM.Standard.A1.Flex` ARM with **2 OCPUs and 12 GB RAM** or `VM.Standard.E2.1.Micro`).
 
 Because Oracle Cloud's Always Free ARM resources are in extreme demand, attempts to create instances via the web console almost always fail with:
 > `Error: Out of host capacity` or `500 Internal Server Error`
@@ -22,6 +22,7 @@ This repository provides a lightweight, zero-configuration script that continuou
 
 - 🔄 **24/7 Continuous Auto-Retry**: Rotates across all Availability Domains (`AD-1`, `AD-2`, `AD-3`) automatically.
 - ☁️ **GitHub Actions Autonomous Cloud Loop**: Run 100% free in the cloud without keeping your local computer powered on. Uses a self-dispatching loop with backup cron scheduling.
+- 🛡️ **Always Free Compliant Defaults**: Pre-configured strictly to **2 OCPUs and 12 GB RAM** in compliance with Oracle's updated 1,500 OCPU hours / 9,000 GB-hours monthly limits.
 - 🧠 **Zero-Friction Full Automation**:
   - **Auto-Config Parser**: Paste the raw Oracle Cloud configuration preview text directly into `OCI_CONFIG` — no JSON formatting needed!
   - **Auto-Detect Image**: Automatically resolves the latest Canonical Ubuntu ARM/AMD image in your region.
@@ -29,7 +30,7 @@ This repository provides a lightweight, zero-configuration script that continuou
   - **Auto-Generate SSH Keys**: Generates an Ed25519 keypair if you don't provide one, with the private key downloadable directly from GitHub Action Artifacts.
 - 🛡️ **Duplicate Instance Prevention**: Checks if your instance is already active or provisioning before making requests, avoiding duplicate resource creation.
 - 🔔 **Instant Multi-Channel Alerts**: Sends immediate alerts via **Telegram** and **Discord Webhooks** the second your instance is provisioned.
-- ⚙️ **Configurable Specs**: Supports custom OCPUs (1–4), RAM (6–24 GB), boot disk size (50–200 GB), and SSH keys.
+- ⚙️ **Configurable Specs**: Supports custom OCPUs (1–2 for Free Tier, up to 4 for PAYG), RAM (6–12 GB for Free Tier, up to 24 for PAYG), boot disk size (50–200 GB), and SSH keys.
 
 ---
 
